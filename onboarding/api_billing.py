@@ -128,6 +128,13 @@ def post_billing_authorize(request, payload: dict = Body(default={})):
     return subscription_client.proxy(request, "/api/onboarding/billing/authorize", json=payload)
 
 
+@billing_router.post("/billing/withdraw")
+def post_billing_withdraw(request, payload: dict = Body(default={})):
+    """Step 2's Remove on the card (2026-12-21): takes this company off the payer's card, undoing
+    ``/billing/authorize`` -- the trials lapse at their end. The card and its account stay."""
+    return subscription_client.proxy(request, "/api/onboarding/billing/withdraw", json=payload)
+
+
 # --- Finishing, and disconnecting -----------------------------------------------------
 def setup_gaps(entity) -> list[dict]:
     """What the company's chosen modules still need before it can go live, as

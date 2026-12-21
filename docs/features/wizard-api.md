@@ -292,7 +292,9 @@ The trials it starts have **no subscriber** (2026-10-08): `trials/start` establi
 payer, because a free trial commits nobody. The wizard's door onto the billing relationship
 is the proxied `POST /billing/authorize` on step 2, and it may be skipped - nothing here
 changes, but a company that skipped it goes live with trials that expire rather than convert
-until an admin confirms billing in minty-web.
+until an admin confirms billing in minty-web. The proxied `POST /billing/withdraw {entity_id}`
+(2026-12-21, step 2's Remove on the card) undoes it: the company comes off the card (which stays on
+the billing account) and its trials lapse at their end again.
 
 
 ## Settings' accounts and contacts (`onboarding/internal.py`, `services/chart.py`; owner 2026-11-12)
