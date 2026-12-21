@@ -27,7 +27,7 @@ from minty_db.models import (
 
 from core.exceptions import OnboardingValidationError
 from onboarding.services import accounting, sales_methods, state, xero_lists
-from tests.conftest import requires_postgres
+from tests.conftest import requires_postgres, typed
 
 BASE = "/api/onboarding/accounting"
 BILLS = "/api/onboarding/bill-codes"
@@ -47,6 +47,7 @@ def _save_bills(client, auth, entity, codes):
 
 @pytest.fixture
 def minty(client, auth, entity):
+    typed(entity)
     assert post(client, auth, BASE + "/mode", {"entity_id": str(entity.id), "mode": "minty"}).status_code == 200
     Entity.objects.filter(id=entity.id).update(business_type="retail", uses_sales_cash=False)
     entity.refresh_from_db()
@@ -69,7 +70,8 @@ def _xero(entity, code, name, account_type="expense", xero_type="EXPENSE"):
 
 @pytest.fixture
 def xero_company(entity, monkeypatch):
-    Entity.objects.filter(id=entity.id).update(setup_mode="xero", xero_org_id="org-1", uses_sales_cash=False)
+    Entity.objects.filter(id=entity.id).update(setup_mode="xero", xero_org_id="org-1", uses_sales_cash=False,
+                                                business_type="other")
     entity.refresh_from_db()
     rows = {
         "purchases": _xero(entity, "300", "Purchases", "direct_costs", "DIRECTCOSTS"),
@@ -260,7 +262,9 @@ def test_a_minty_company_resumes_at_petty_cash_until_its_opening_balance_is_save
 def test_resume_reads_the_saved_opening_balance(user, minty, enable_module):
     enable_module(minty, "PETTY_CASH")
     assert state.get_onboarding_state(user.id, minty)["current_step"] == 5
-    EntityPettycashSettings.objects.create(entity_id=minty.id, start_date=datetime.date(2026, 11, 1))
+    # choosing Minty made the row (the type came first: its accounts were added then)
+    EntityPettycashSettings.objects.update_or_create(entity_id=minty.id,
+                                                     defaults={"start_date": datetime.date(2026, 11, 1)})
     assert state.get_onboarding_state(user.id, minty)["current_step"] == 3
 
 

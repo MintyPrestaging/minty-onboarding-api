@@ -67,7 +67,7 @@ def test_an_invited_member_never_reaches_stripe(client, entity, forwarded, path)
 def test_a_live_companys_non_subscriber_never_reaches_stripe_either(client, entity, forwarded, path):
     from minty_db.models import Entity
 
-    Entity.objects.filter(id=entity.id).update(status="connected")
+    Entity.objects.filter(id=entity.id).update(status="connected", business_type="other")
     person = invitee(entity, role="admin")
     resp = post(client, person.id, path, {"entity_id": str(entity.id)})
     assert (resp.status_code, resp.json()) == (403, {"error": "Only this entity's subscriber can confirm its billing."})

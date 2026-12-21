@@ -12,7 +12,7 @@ import uuid
 import pytest
 from minty_db.models import Entity, EntitySaleSetting, SaleInfo, User, UserEntity
 
-from tests.conftest import make_token
+from tests.conftest import make_token, typed
 
 BASE = "/api/onboarding/accounting"
 SALES = "/api/onboarding/sales-methods"
@@ -35,6 +35,7 @@ def _answers(client, auth, entity):
 
 @pytest.fixture
 def minty(client, auth, entity):
+    typed(entity)
     assert post(client, auth, "/mode", {"entity_id": str(entity.id), "mode": "minty"}).status_code == 200
     cash = SaleInfo.objects.filter(value_name="cash_sales").first() or SaleInfo.objects.create(
         sale_name="Cash", value_name="cash_sales", type="other", display_order=0

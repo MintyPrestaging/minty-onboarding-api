@@ -540,7 +540,7 @@
     },
     "/api/onboarding/accounting/business": {
       "post": {
-        "description": "4.2 - ``{entity_id, business_type: \"fnb\" | \"retail\" | \"service\" | \"general\" | null,\nuses_sales_cash: bool}`` (null business type = \"None of these\"; \"Not sure\" sends true).",
+        "description": "The business type, asked before 4.1 - ``{entity_id, business_type: \"fnb\" | \"retail\" |\n\"service\" | \"general\" | \"other\", uses_sales_cash: bool}`` (required; \"other\" = \"None of these\",\n2026-12-21; \"Not sure\" sends true).",
         "operationId": "onboarding_api_accounting_post_business",
         "parameters": [],
         "requestBody": {
