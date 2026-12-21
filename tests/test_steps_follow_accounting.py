@@ -189,6 +189,29 @@ def test_choosing_petty_cash_also_fills_the_discrepancy_bank(client, auth, minty
     assert settings.pettycash_account_id is None and settings.discrepancy_bank_account_id is None
 
 
+@pytest.mark.django_db
+def test_choosing_the_deposit_bank_also_fills_the_cash_addition_bank(client, auth, minty):
+    """2026-12-21 (the user): cash is added from its own bank, chosen in Petty Cash Settings; on the
+    Minty path it starts as the deposit bank and follows it until someone chooses another."""
+    bank = _own(minty, "1001", "Bank Account", "bank")
+    other = _own(minty, "1002", "Savings", "bank")
+    resp = post(client, auth, BASE + "/slots",
+                {"entity_id": str(minty.id), "role": "bank", "account_id": str(bank.id)})
+    assert resp.status_code == 200, resp.content
+    settings = EntityPettycashSettings.objects.get(entity_id=minty.id)
+    assert settings.bank_account_id == settings.cash_addition_bank_account_id == bank.id
+
+    post(client, auth, BASE + "/slots", {"entity_id": str(minty.id), "role": "bank", "account_id": str(other.id)})
+    settings.refresh_from_db()
+    assert settings.bank_account_id == settings.cash_addition_bank_account_id == other.id
+
+    # one chosen apart from the deposit bank stays where it is
+    EntityPettycashSettings.objects.filter(entity_id=minty.id).update(cash_addition_bank_account_id=bank.id)
+    post(client, auth, BASE + "/slots", {"entity_id": str(minty.id), "role": "bank", "account_id": None})
+    settings.refresh_from_db()
+    assert (settings.bank_account_id, settings.cash_addition_bank_account_id) == (None, bank.id)
+
+
 # ---- step 7: no cash-sale contact without cash sales -------------------------------------------
 
 

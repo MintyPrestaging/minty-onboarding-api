@@ -573,7 +573,7 @@ def apply_autofill(user_id, entity_id, kind, template_ids) -> tuple[dict, int]:
 
 
 #: ``entity_pettycash_settings``' account columns: daily closing's five and the discrepancy bank.
-SETTINGS_COLUMNS = [c for c, _t in SLOTS.values()] + ["discrepancy_bank_account_id"]
+SETTINGS_COLUMNS = [c for c, _t in SLOTS.values()] + ["discrepancy_bank_account_id", "cash_addition_bank_account_id"]
 
 
 #: A used account is never deleted (owner, 2026-11-18): it stays, and the delete is refused.
@@ -589,6 +589,7 @@ def _slot_filter(account_id) -> Q:
         | Q(discrepancy_account_id=account_id)
         | Q(director_account_id=account_id)
         | Q(discrepancy_bank_account_id=account_id)
+        | Q(cash_addition_bank_account_id=account_id)
         | Q(electronic_sale_account_id=account_id)
         | Q(delivery_sale_account_id=account_id)
     )
@@ -799,8 +800,13 @@ def _assign(entity_id, role, account: AccountInfo | None) -> dict:
     other = {"petty_cash": "bank", "bank": "petty_cash"}.get(role)
     if account is not None and other and getattr(settings, SLOTS[other][0]) == account.id:
         return {"account_id": SAME_BANK}
+    follows = role == "bank" and settings.cash_addition_bank_account_id in (None, settings.bank_account_id)
     setattr(settings, column, account.id if account else None)
     fields = [column.removesuffix("_id")]
+    if follows:
+        # Cash is added from the deposit bank until Petty Cash Settings chooses another (2026-12-21).
+        settings.cash_addition_bank_account_id = settings.bank_account_id
+        fields.append("cash_addition_bank_account")
     if role == "petty_cash":
         # A cash difference settles against the float itself: the old step 6 set both, and Petty
         # Cash and finalize still read the discrepancy bank (2026-11-11).
@@ -932,7 +938,7 @@ def _apply_update(entity: Entity, account: AccountInfo, clean: dict) -> None:
     mark_offline_change(entity, account)
     if not account.is_system:
         _old_rows(account, entity, previous_code=previous)
-    for column, types in SLOTS.values():
+    for column, types in [*SLOTS.values(), ("cash_addition_bank_account_id", SLOTS["bank"][1])]:
         if account.account_type not in types:
             EntityPettycashSettings.objects.filter(entity_id=entity.id, **{column: account.id}).update(
                 **{column: None}
