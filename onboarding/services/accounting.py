@@ -420,9 +420,12 @@ NO_SALES_ACCOUNT = "No sales account is ticked yet. Tick at least one to continu
 #: the accounting team's sheet: Electronic Payment is 4001 Credit Card Sales; Delivery is 4002 Online
 #: Sales, or 4004 Delivery Sales first for a general business. A sheet with neither (a service
 #: business has no delivery account) links none: Settings' Account mapping picks one.
+#: Each sales tick's code in the accounting team's chart (14 Dec 2026; was 4001 / 4002 / 4004 until
+#: 2026-12-21): Electronic Payment = 4012 Credit Card Sales; Delivery = 4013 Delivery sales (F&B),
+#: else 4014 Sales - others (General) - retail and service have neither, so they link none.
 SALE_CODES = {
-    "electronic": ("electronic_sale_account_id", {"": ("4001",)}),
-    "delivery": ("delivery_sale_account_id", {"": ("4002",), "general": ("4004", "4002")}),
+    "electronic": ("electronic_sale_account_id", {"": ("4012",)}),
+    "delivery": ("delivery_sale_account_id", {"": ("4013", "4014")}),
 }
 
 
