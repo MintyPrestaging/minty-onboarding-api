@@ -231,6 +231,13 @@ answer in Accounting Setup."): Cash follows step 4's cash answer only.
 resend gives a fresh link and expiry, with Flask's cooldown as a 429 `{error, retry_after}`)
 — mail has no single-writer constraint, but the templates and the accept flow live there.
 
+**Minty's own team are invisible to customers** (the owner, 2026-12-21; `minty_shared.staff`,
+v0.37): an invitation to an address on `@oliveandvinehk.com` or `@dailyminty.com` is left out
+of `GET /invite` and `/state`'s `invites` unless the caller is on one of those domains too, and
+a customer's `POST /invite/cancel` on one is 404 "Invitation not found." (as if it did not
+exist). The team see every invitation as before. Resend is accounts-api's, which applies the
+same rule.
+
 ## Proxied to Flask (`api_modules.py`, `api_billing.py`, `core/minty_client.py`)
 
 `POST /modules` (the map is a projection of subscription state — Flask owns it) and
