@@ -55,9 +55,13 @@ INSTALLED_APPS = [
 # `migrate` from ever touching them, and lets a SQLite test run build the tables from the models.
 MIGRATION_MODULES = {"minty_db": None}
 
+#: The ``service`` on this API's api_error / job_error rows in ui_event (minty_shared.django.ui_events).
+MINTY_UI_EVENT_SERVICE = "onboarding-api"
+
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "core.middleware.RequestLoggingMiddleware",
+    "minty_shared.django.ui_events.ApiErrorEventMiddleware",  # api_error rows in ui_event
     "django.middleware.common.CommonMiddleware",
 ]
 
@@ -85,6 +89,8 @@ CORS_ALLOW_HEADERS = [
     "content-type",
     "accept",
     "origin",
+    "x-minty-session",  # the tab id on api_error rows (ui_event)
+    "x-request-id",  # the front end's id for this call, on its error rows (ui_event)
 ]
 
 ROOT_URLCONF = "config.urls"
