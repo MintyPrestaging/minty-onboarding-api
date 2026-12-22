@@ -332,6 +332,27 @@ def test_an_auto_fill_row_nothing_uses_is_marked_auto_filled(client, auth, minty
 
 
 @pytest.mark.django_db
+def test_an_account_petty_cash_settings_uses_is_marked_kept(client, auth, minty, templates):
+    """A daily-closing account (Cash Over / Short, Cash Sales...) can't be edited, removed or
+    unticked on 4.3 / 4.4 (the user, 2026-12-22): the screen reads `kept`."""
+    _answer(client, auth, minty)
+    over = _add(client, auth, minty, code="6998", name="Cash over/shortage", type="expense")
+    over = over.json()["account"]
+    _add(client, auth, minty, code="499", name="Sundries", type="expense")
+    sale = _add(client, auth, minty, code="4011", name="Till sales", type="sales").json()["account"]
+    EntityPettycashSettings.objects.filter(entity_id=minty.id).update(
+        discrepancy_account_id=over["id"], cash_sale_account_id=sale["id"]
+    )
+
+    lists = _setup(client, auth, minty)["accounts"]
+    expense = {r["name"]: r for r in lists["expense"]}
+    sales = {r["name"]: r for r in lists["sales"]}
+    assert expense["Cash over/shortage"]["kept"] is True
+    assert expense["Sundries"]["kept"] is False
+    assert sales["Till sales"]["kept"] is True
+
+
+@pytest.mark.django_db
 def test_auto_fill_refuses_a_row_whose_code_the_company_already_uses(
     client, auth, minty, templates
 ):

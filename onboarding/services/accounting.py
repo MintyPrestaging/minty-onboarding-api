@@ -238,19 +238,22 @@ def setup(user_id, entity_id) -> tuple[dict, int]:
     accounts = list(_active(entity_id).order_by("code", "name"))
     used = _used_ids(entity_id)
     held = _held(entity_id, (a.id for a in accounts if a.source == "template"))
+    settings = _settings(entity_id)
+    # daily closing's accounts: no edit, remove or untick on 4.3 / 4.4 (the user, 2026-12-22)
+    in_use = {getattr(settings, c) for c in SETTINGS_COLUMNS} - {None} if settings else set()
     lists = {
         kind: [
             {
                 **_row(a, used=not a.xero_account_id or a.id in used),
                 # what Revert would take out: an Auto Fill row nothing uses yet
                 "auto_filled": a.source == "template" and a.id not in held,
+                "kept": a.id in in_use,
             }
             for a in accounts
             if a.account_type in types and not a.is_system
         ]
         for kind, types in KINDS.items()
     }
-    settings = _settings(entity_id)
     by_id = {a.id: a for a in accounts}
     slots = {}
     for role in _slot_roles(entity):
