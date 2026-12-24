@@ -207,7 +207,8 @@ def setup_gaps(entity) -> list[dict]:
 
 @billing_router.post("/finalize", response={200: dict, 409: dict})
 def post_finalize(request, payload: dict = Body(default={})):
-    """Body ``{entity_id}`` -> ``{"status": "success", "trial_end": iso8601 | null}``.
+    """Body ``{entity_id}`` -> ``{"status": "success", "trial_end": iso8601 | null, "trial_ends_on":
+    YYYY-MM-DD | null}`` (``trial_ends_on``: the end's day on the company's calendar, 2026-12-24).
 
     Called on ARRIVAL at the All Set step. Two halves, both idempotent:
 
@@ -256,7 +257,13 @@ def post_finalize(request, payload: dict = Body(default={})):
         )
         raise UpstreamError(message or minty_client.UNREACHABLE, status=status)
 
-    return {"status": "success", "trial_end": answer.get("trial_end")}
+    trial_end = answer.get("trial_end")
+    # All Set dates the trial on the company's calendar, as the hub counts it (the user, 2026-12-24).
+    return {
+        "status": "success",
+        "trial_end": trial_end,
+        "trial_ends_on": state_service.company_day(trial_end, entity.timezone),
+    }
 
 
 @billing_router.post("/xero/disconnect")

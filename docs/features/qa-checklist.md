@@ -124,7 +124,7 @@ never a real one (see "Never let a test navigate to step 9" below).
 - [ ] A non-200 from the subscription API during finalize surfaces that service's own status
       and error sentence, and leaves the company `connected`/`disconnected` (not reverted) so
       "Try again" on All Set only retries the trial start.
-- [ ] Success response shape is exactly `{"status": "success", "trial_end": iso | null}`.
+- [ ] Success response shape is exactly `{"status": "success", "trial_end": iso | null, "trial_ends_on": YYYY-MM-DD | null}`.
 
 ## The step-9 trap (read before testing any of the above by hand)
 

@@ -343,6 +343,38 @@ def test_a_new_contact_is_made_in_xero_and_stored(client, auth, connected, xero)
 
 
 @pytest.mark.django_db
+def test_the_cash_sales_contact_is_made_as_a_customer(client, auth, connected, xero):
+    """Step 7's Cash Sales Contact is who the sales are from: made a customer, not a supplier, in
+    Xero and in Minty (the user, 2026-12-24)."""
+    resp = post(client, auth, CREATE, {"entity_id": connected.id, "name": "Walk-in", "role": "cash_sale"})
+
+    assert resp.status_code == 201
+    assert xero.calls[-1] == ("POST", "Contacts", {"Contacts": [{"Name": "Walk-in", "IsCustomer": True,
+                                                                 "IsSupplier": False}]})
+    row = XeroContactSync.objects.get(entity_id=connected.id, xero_contact_id="c-new")
+    assert (row.is_customer, row.is_supplier) == (True, False)
+
+
+@pytest.mark.django_db
+def test_a_held_contact_picked_for_cash_sales_becomes_a_customer_too(client, auth, connected, xero):
+    """A name the company already has is that contact (one way a contact is added): it gains the
+    customer role and keeps its supplier one."""
+    XeroContactSync.objects.create(entity_id=connected.id, xero_contact_id="c-1", name="Alpha")
+    resp = post(client, auth, CREATE, {"entity_id": connected.id, "name": "Alpha", "role": "cash_sale"})
+
+    assert resp.status_code == 201
+    row = XeroContactSync.objects.get(entity_id=connected.id, xero_contact_id="c-1")
+    assert (row.is_customer, row.is_supplier) == (True, True)
+
+
+@pytest.mark.django_db
+def test_an_unknown_contact_role_is_refused(client, auth, connected, xero):
+    resp = post(client, auth, CREATE, {"entity_id": connected.id, "name": "X", "role": "boss"})
+    assert resp.status_code == 400
+    assert not XeroContactSync.objects.filter(entity_id=connected.id).exists()
+
+
+@pytest.mark.django_db
 def test_a_new_contact_refused_or_unnamed(client, auth, connected, xero):
     assert post(client, auth, CREATE, {"entity_id": connected.id, "name": " "}).json() == {
         "error": "Contact name is required."}

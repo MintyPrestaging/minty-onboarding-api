@@ -526,8 +526,29 @@ def test_no_xero_org_does_not_call_xero_at_all(client, auth, entity, modules, mo
     called = []
     monkeypatch.setattr(xero_tokens, "connected_tenant_ids", lambda eid: called.append(eid))
     body = state_of(client, auth, entity)
-    assert body["xero"] == {"connected": False, "org": ""}
+    assert body["xero"] == {"connected": False, "org": "", "last_connected_on": None}
     assert called == []
+
+
+@pytest.mark.django_db
+def test_last_connected_is_the_day_on_the_companys_calendar(
+    client, auth, entity, modules, monkeypatch
+):
+    """Step 4's "Last connected" comes from the database (the user, 2026-12-24; it showed the
+    design's "07 May 2026" before), dated on the company's calendar like the hub."""
+    from datetime import UTC, datetime
+
+    org = str(uuid.uuid4())
+    entity.xero_org_id = org
+    entity.xero_tenant_name = "Friends Ltd"
+    entity.timezone = "America/New_York"
+    entity.last_connected_at = datetime(2026, 12, 24, 2, 0, tzinfo=UTC)
+    entity.save()
+    monkeypatch.setattr(xero_tokens, "connected_tenant_ids", lambda _eid: {org})
+
+    xero = state_of(client, auth, entity)["xero"]
+    assert xero["connected"] is True
+    assert xero["last_connected_on"] == "2026-12-23"
 
 
 # ---------------------------------------------------------------------------

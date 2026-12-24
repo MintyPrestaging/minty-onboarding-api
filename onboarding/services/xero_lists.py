@@ -315,13 +315,19 @@ def save_contacts(user_id, entity_id, contacts) -> tuple[dict, int]:
     return {"ok": True}, 200
 
 
-def create_contact(user_id, entity_id, name) -> tuple[dict, int]:
-    """A new supplier in the company's Xero, stored in ``xero_contact_sync`` so it shows at once."""
+CONTACT_ROLES = ("cash_sale",)
+
+
+def create_contact(user_id, entity_id, name, role=None) -> tuple[dict, int]:
+    """A new supplier in the company's Xero, stored in ``xero_contact_sync`` so it shows at once.
+    ``role="cash_sale"`` (step 7's Cash Sales Contact): a customer instead (the user, 2026-12-24)."""
     if not has_permission_by_user_id(user_id, Permission.CONTACT_CREATE, entity_id):
         return DENIED, 403
     name = (name or "").strip()
     if not name:
         return {"error": "Contact name is required."}, 400
+    if role not in (None, "", *CONTACT_ROLES):
+        return {"error": "That contact role isn't one we know."}, 400
     entity, token = _connection(entity_id)
     if entity is None:
         return NOT_FOUND, 404
@@ -332,7 +338,8 @@ def create_contact(user_id, entity_id, name) -> tuple[dict, int]:
     from onboarding.services import chart
 
     try:
-        contact, how = chart.find_or_make_contact(user_id, entity, name, token)
+        contact, how = chart.find_or_make_contact(user_id, entity, name, token,
+                                                  customer=role == "cash_sale")
     except chart._Stop as stop:
         return stop.answer, stop.status
     logger.info("create_contact: entity=%s %s contact %s", entity_id, how,

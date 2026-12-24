@@ -1081,7 +1081,7 @@
     },
     "/api/onboarding/contacts/create": {
       "post": {
-        "description": "Creates a contact IN XERO (a supplier), stored so the dropdowns show it at once.",
+        "description": "Creates a contact IN XERO (a supplier; ``role: \"cash_sale\"`` a customer), stored so the\ndropdowns show it at once.",
         "operationId": "onboarding_api_pettycash_post_contacts_create",
         "parameters": [],
         "requestBody": {
@@ -1247,7 +1247,7 @@
     },
     "/api/onboarding/finalize": {
       "post": {
-        "description": "Body ``{entity_id}`` -> ``{\"status\": \"success\", \"trial_end\": iso8601 | null}``.\n\nCalled on ARRIVAL at the All Set step. Two halves, both idempotent:\n\n1. A company still ``onboarding`` goes live: ``connected`` when a Xero org is linked,\n   else ``disconnected`` (``entity_status`` has no ``active``). Already live -> untouched.\n2. ``POST /api/onboarding/trials/start`` on the subscription API starts the card-free\n   trials for the modules the wizard enabled and reads ``trial_end`` back from the rows.\n   Called on every finalize, not only the first: a retry after a failed start must reach\n   it, and modules that already hold a trial are skipped there.\n\nA failed trial start FAILS finalize with the subscription API's own status and sentence.\nThe company stays live (half 1 is not undone) and Try again redoes half 2.\n\nBefore either half: a company whose chosen modules are not set up (``setup_gaps``) is\nrefused with 409 ``{\"error\", \"missing\": [{\"step\", \"message\"}]}`` and stays ``onboarding``\n- going live half set up only moves the failure to its first publish.",
+        "description": "Body ``{entity_id}`` -> ``{\"status\": \"success\", \"trial_end\": iso8601 | null, \"trial_ends_on\":\nYYYY-MM-DD | null}`` (``trial_ends_on``: the end's day on the company's calendar, 2026-12-24).\n\nCalled on ARRIVAL at the All Set step. Two halves, both idempotent:\n\n1. A company still ``onboarding`` goes live: ``connected`` when a Xero org is linked,\n   else ``disconnected`` (``entity_status`` has no ``active``). Already live -> untouched.\n2. ``POST /api/onboarding/trials/start`` on the subscription API starts the card-free\n   trials for the modules the wizard enabled and reads ``trial_end`` back from the rows.\n   Called on every finalize, not only the first: a retry after a failed start must reach\n   it, and modules that already hold a trial are skipped there.\n\nA failed trial start FAILS finalize with the subscription API's own status and sentence.\nThe company stays live (half 1 is not undone) and Try again redoes half 2.\n\nBefore either half: a company whose chosen modules are not set up (``setup_gaps``) is\nrefused with 409 ``{\"error\", \"missing\": [{\"step\", \"message\"}]}`` and stays ``onboarding``\n- going live half set up only moves the failure to its first publish.",
         "operationId": "onboarding_api_billing_post_finalize",
         "parameters": [],
         "requestBody": {

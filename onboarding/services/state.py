@@ -38,8 +38,10 @@ would assert a shared ordering that the frontend correctly refuses to share.
 """
 
 import logging
+from datetime import datetime
 
 from minty_db.models import Entity, EntityPettycashSettings, EntitySetupSummary
+from minty_shared.time import in_zone
 
 from core import xero_tokens
 from onboarding.services import accounting, sales_methods
@@ -49,6 +51,21 @@ from onboarding.services.plans import MODULE_BILL, MODULE_CODES, MODULE_PETTY_CA
 from onboarding.services.xero_lists import xero_connected
 
 logger = logging.getLogger("minty-onboarding")
+
+
+def company_day(value: datetime | str | None, zone_name: str | None) -> str | None:
+    """An instant as its day (YYYY-MM-DD) on the company's calendar (``entities.timezone``, blank or
+    unknown = Hong Kong), the way the hub dates it (the user, 2026-12-24). None for none, or for a
+    string that is no ISO instant (logged)."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            logger.warning("onboarding: %r is not an ISO instant; no day shown", value)
+            return None
+    return in_zone(value, zone_name).date().isoformat()
 
 
 def enabled_modules(setup) -> list[str]:
@@ -108,12 +125,15 @@ def _reconcile_xero_disconnect(entity: Entity) -> None:
     entity.save(update_fields=["status", "xero_org_id", "connected_by_user_id"])
 
 
-def _xero_state(setup) -> dict:
+def _xero_state(setup, zone_name: str | None) -> dict:
     """Xero connection picture for the wizard, from the setup row (read after
-    ``_reconcile_xero_disconnect``, so a revoked connection already reads as gone)."""
+    ``_reconcile_xero_disconnect``, so a revoked connection already reads as gone).
+    ``last_connected_on`` is the day of the last connection on the company's calendar, or None
+    (step 4's "Last connected"; the user, 2026-12-24)."""
     return {
         "connected": bool(setup and setup.xero_org_linked),
         "org": (setup.xero_tenant_name if setup else None) or "",
+        "last_connected_on": company_day(setup.last_connected_at if setup else None, zone_name),
     }
 
 
@@ -210,7 +230,7 @@ def get_onboarding_state(user_id, entity: Entity) -> dict:
     _reconcile_xero_disconnect(entity)
     setup = setup_summary(entity.id)
     modules = enabled_modules(setup)
-    xero = _xero_state(setup)
+    xero = _xero_state(setup, entity.timezone)
     if entity.setup_mode:
         # Step 4 chooses the accounts now (2026-11-11), so Petty Cash's own step (5) is done once
         # its opening balance is saved - or skipped (2026-11-26: it then stays not set, and the

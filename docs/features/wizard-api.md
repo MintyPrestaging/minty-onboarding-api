@@ -33,7 +33,7 @@ rebuilds the whole picture from the database — modules, Xero and the opening b
 Postgres pass only; the live Xero revoke check runs first), and the Step 6 flag from
 `entity_pettycash_settings.pettycash_account_id` (the view has no such column; c5a05 added
 one and was withdrawn 2026-10-14) — entity, name, country, currency, phone,
-email, status, `modules`, `xero` (connected? tenant), `sales_methods`, `opening_balance`,
+email, status, `modules`, `xero` (connected? tenant, `last_connected_on`: the day of `entities.last_connected_at` on the company's calendar, or null - step 4's "Last connected", the user 2026-12-24), `sales_methods`, `opening_balance`,
 `invites` (best-effort: a cashier who may not list invitations still gets a state),
 `saved_step`, `current_step`, `max_reached` — so a cold resume
 (new browser, cleared storage) lands correctly.
@@ -162,7 +162,10 @@ account shares it. Blank means the payer's own address is used instead.
   - `POST /contacts` resolves from the stored contacts, asking the sync once only when one is
     missing. A company banking all its sales (step 4) keeps no cash-sale contact: it is cleared
     whatever is posted (2026-11-11). `POST /contacts/create` makes a supplier in Xero and stores it
-    (`category = expense_contact`); Xero refusing is 502.
+    (`category = expense_contact`); Xero refusing is 502. With `role: "cash_sale"` (step 7's Cash
+    Sales Contact; the user, 2026-12-24) it is a customer instead, in Xero and in Minty
+    (`is_customer` true, `is_supplier` false), and a contact the company already holds gains the
+    customer role, keeping its supplier one; any other role is 400.
   - **`GET`/`POST /petty-cash-codes` (owner, 2026-11-18):** Petty Cash Settings' Account Code for a company keeping its books in Minty (a Xero company is 409: it chose them in X3). Step 4's expense accounts with a code (`_payment_list`, as `/bill-codes`) as `{codes: [{code, name}], selected_codes}`, ticked from Petty Cash's `account_module` rows, else the old `entity_account_xero.is_active` (as the sheet set them). The save ticks exactly `selected_codes` in both tables (minty-petty-cash-api reads `entity_account_xero`): none is 400 "Pick at least one account code.", a code not listed 400, no expense account 409. COA_VIEW / COA_UPDATE. Tests: `test_petty_cash_codes.py`.
   - **`/bill-codes` follows Accounting Setup (owner, 2026-11-11):** the list is step 4's expense
     accounts (`accounting.payment_accounts`) - a Minty company's own (4.4), a Xero company's ticked
@@ -304,7 +307,9 @@ org is linked) or `disconnected`; then **every** finalize calls the subscription
 `POST /api/onboarding/trials/start {entity_id}`, so a retry reaches it. A non-200 answer fails Since 2026-12-12 (the owner; per-module activation in minty-subscription-api) the trials it starts are CONFIRMED to continue only when billing was authorised (card saved + `/billing/authorize`); a later `/billing/authorize` confirms them then. Saving a card alone confirms nothing.
 finalize with that service's own status and `error` sentence (the company stays live; the
 wizard's Try again redoes the trial start); success is `{"status": "success", "trial_end":
-iso | null}`. Both halves are idempotent. Flask's `/api/onboarding/finalize` no longer exists.
+iso | null, "trial_ends_on": YYYY-MM-DD | null}` - `trial_ends_on` is the end's day on the
+company's calendar (`entities.timezone`, blank = Hong Kong; the user, 2026-12-24), the day the hub
+counts to, so All Set and the hub agree. Both halves are idempotent. Flask's `/api/onboarding/finalize` no longer exists.
 
 The trials it starts have **no subscriber** (2026-10-08): `trials/start` establishes no
 payer, because a free trial commits nobody. The wizard's door onto the billing relationship

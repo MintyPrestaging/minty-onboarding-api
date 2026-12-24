@@ -147,9 +147,11 @@ def post_contacts(request, payload: dict = Body(default={})):
 
 @pettycash_router.post("/contacts/create")
 def post_contacts_create(request, payload: dict = Body(default={})):
-    """Creates a contact IN XERO (a supplier), stored so the dropdowns show it at once."""
+    """Creates a contact IN XERO (a supplier; ``role: "cash_sale"`` a customer), stored so the
+    dropdowns show it at once."""
     name = payload.get("name") or payload.get("contact_name") or ""
-    return _answer(xero_lists.create_contact(request.auth_user_id, _entity_from(payload), name))
+    return _answer(xero_lists.create_contact(request.auth_user_id, _entity_from(payload), name,
+                                             payload.get("role")))
 
 
 @pettycash_router.get("/petty-cash-codes")

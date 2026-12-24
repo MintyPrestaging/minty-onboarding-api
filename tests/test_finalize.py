@@ -48,7 +48,7 @@ def test_finalize_flips_the_company_and_states_the_trial_end(client, auth, entit
     resp = _finalize(client, auth, entity.id)
 
     assert resp.status_code == 200
-    assert resp.json() == {"status": "success", "trial_end": TRIAL_END}
+    assert resp.json() == {"status": "success", "trial_end": TRIAL_END, "trial_ends_on": "2026-11-05"}
     entity.refresh_from_db()
     assert entity.status == "disconnected"  # no Xero org linked
     [(method, url, kwargs)] = rec.calls
@@ -58,6 +58,18 @@ def test_finalize_flips_the_company_and_states_the_trial_end(client, auth, entit
     assert kwargs["headers"]["Authorization"] == auth["HTTP_AUTHORIZATION"]
 
 
+def test_the_trial_end_day_is_on_the_companys_calendar(client, auth, entity, monkeypatch):
+    """The user, 2026-12-24: All Set dates the trial on the company's calendar - 02:26 UTC on 23 January
+    is still 22 January in New York, as the hub's countdown counts it."""
+    Entity.objects.filter(id=entity.id).update(timezone="America/New_York")
+    late = "2027-01-23T02:26:00+00:00"
+    monkeypatch.setattr(requests, "request", Recorder(FakeResponse(200, {"trial_end": late})))
+
+    resp = _finalize(client, auth, entity.id)
+
+    assert resp.json() == {"status": "success", "trial_end": late, "trial_ends_on": "2027-01-22"}
+
+
 def test_a_company_with_xero_goes_live_connected(client, auth, entity, monkeypatch):
     Entity.objects.filter(id=entity.id).update(xero_org_id="org-1")
     monkeypatch.setattr(requests, "request", Recorder(FakeResponse(200, {"trial_end": None})))
@@ -65,7 +77,7 @@ def test_a_company_with_xero_goes_live_connected(client, auth, entity, monkeypat
     resp = _finalize(client, auth, entity.id)
 
     assert resp.status_code == 200
-    assert resp.json() == {"status": "success", "trial_end": None}
+    assert resp.json() == {"status": "success", "trial_end": None, "trial_ends_on": None}
     entity.refresh_from_db()
     assert entity.status == "connected"
 

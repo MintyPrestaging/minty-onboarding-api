@@ -632,11 +632,12 @@ def contacts(user_id, entity_id) -> tuple[dict, int]:
             "matching_open": accounting.linked_row_waits(entity), "permissions": _rights(user_id, entity_id)}, 200
 
 
-def _xero_contact_for(token, entity: Entity, name: str) -> tuple[str, str]:
+def _xero_contact_for(token, entity: Entity, name: str, customer: bool = False) -> tuple[str, str]:
     """The Xero contact of that name the company doesn't hold yet - from the stored copies, else
     searched live (``GET /Contacts?searchTerm=``, Xero's loose case-insensitive search, so only the
-    exact name counts) - else a new one made in Xero as a supplier. ``(ContactID, Xero's name)``; never
-    a twin in Xero (owner's decisions doc C5, 2026-11-19)."""
+    exact name counts) - else a new one made in Xero as a supplier (``customer``: as a customer, the
+    Cash Sales contact). ``(ContactID, Xero's name)``; never a twin in Xero (owner's decisions doc C5,
+    2026-11-19)."""
     held = set(XeroContactSync.objects.filter(entity_id=entity.id, xero_contact_id__isnull=False)
                .values_list("xero_contact_id", flat=True))
     copy = next((c for c in XeroContact.objects.filter(entity_id=entity.id, xero_org_id=str(entity.xero_org_id),
@@ -655,7 +656,7 @@ def _xero_contact_for(token, entity: Entity, name: str) -> tuple[str, str]:
     if match is not None:
         return match["ContactID"], match.get("Name") or name
     made = _send(token, entity, "POST", "Contacts",
-                 {"Contacts": [{"Name": name, "IsCustomer": False, "IsSupplier": True}]})
+                 {"Contacts": [{"Name": name, "IsCustomer": customer, "IsSupplier": not customer}]})
     xero_id = ((made.get("Contacts") or [{}])[0]).get("ContactID")
     if not xero_id:
         logger.error("chart: Xero made contact %r for entity %s but sent no id", name, entity.id)
@@ -678,14 +679,17 @@ def _xero_name(entity: Entity, contact: XeroContactSync, xero_name: str) -> None
         contact_name=name[:100])
 
 
-def find_or_make_contact(user_id, entity: Entity, name: str, token: str | None) -> tuple[XeroContactSync, str]:
+def find_or_make_contact(user_id, entity: Entity, name: str, token: str | None,
+                         customer: bool = False) -> tuple[XeroContactSync, str]:
     """The company's contact of that name, else a new one of its own - linked to the Xero contact
     of the name when one is stored, else created in Xero, for a live company.
     The one way a contact is added (Settings, and the pickers' "+ Add" through ``create_contact``).
+    ``customer`` (step 7's Cash Sales Contact, the user 2026-12-24): a new one is a customer, not a
+    supplier, and one the company holds gains the customer role, keeping its supplier one.
     ``(contact, how)``: ``back`` (a deleted one brought back), ``found`` or ``made``."""
     back = _bring_contact_back(entity, name, token)
     if back is not None:
-        return back, "back"
+        return _as_customer(back, customer), "back"
     holder = _holder(entity.id, name)
     if holder is not None:
         if token and not holder.xero_contact_id:
@@ -695,13 +699,21 @@ def find_or_make_contact(user_id, entity: Entity, name: str, token: str | None) 
                                                                 xero_org_id=str(entity.xero_org_id))
             holder.xero_contact_id = xero_id
             _xero_name(entity, holder, xero_name)
-        return holder, "found"
-    xero_id, xero_name = _xero_contact_for(token, entity, name) if token else (None, name)
+        return _as_customer(holder, customer), "found"
+    xero_id, xero_name = _xero_contact_for(token, entity, name, customer) if token else (None, name)
     contact = XeroContactSync.objects.create(
         entity_id=entity.id, name=(xero_name or name)[:CONTACT_MAX], source="user", created_by=user_id,
-        category="expense_contact",
+        category="expense_contact", is_customer=customer, is_supplier=not customer,
         xero_contact_id=xero_id, xero_org_id=str(entity.xero_org_id) if xero_id else None)
     return contact, "made"
+
+
+def _as_customer(contact: XeroContactSync, customer: bool) -> XeroContactSync:
+    """``contact`` with the customer role added when ``customer`` asks for it (its supplier role kept)."""
+    if customer and not contact.is_customer:
+        XeroContactSync.objects.filter(id=contact.id).update(is_customer=True)
+        contact.is_customer = True
+    return contact
 
 
 def _bring_contact_back(entity: Entity, name: str, token) -> XeroContactSync | None:
