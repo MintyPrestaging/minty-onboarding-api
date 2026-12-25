@@ -46,6 +46,7 @@ import jwt
 from django.conf import settings
 from minty_db.models import User
 from minty_shared import logctx, tokens
+from minty_shared.django import sessions as session_rows
 from ninja.security import HttpBearer
 
 logger = logging.getLogger("minty-onboarding")
@@ -92,7 +93,8 @@ class OnboardingBearerAuth(HttpBearer):
             logger.info("Auth rejected: token expired")
             # Ran out AND its sign-in has ended (the usual case after 60 idle minutes): the 401
             # says so (owner, 2026-11-19).
-            if tokens.session_ended(token, settings.ACCOUNTS_API_URL, settings.SECRET_KEY):
+            if tokens.session_ended(token, settings.ACCOUNTS_API_URL, settings.SECRET_KEY,
+                                    still_open=session_rows.still_open):
                 tokens.mark_session_ended(request)
             return None
         except (jwt.DecodeError, jwt.InvalidTokenError) as exc:
@@ -129,7 +131,7 @@ class OnboardingBearerAuth(HttpBearer):
         # expires.
         # Ended: the 401 carries ``reason: session_expired`` (owner, 2026-11-19), and the wizard
         # says the session has expired instead of relaunching quietly.
-        if not tokens.session_alive(payload.get("sid"), settings.ACCOUNTS_API_URL, settings.SECRET_KEY):
+        if not tokens.session_alive(payload.get("sid"), settings.ACCOUNTS_API_URL, settings.SECRET_KEY, still_open=session_rows.still_open):
             logger.info("Auth rejected: the token's sign-in has ended")
             tokens.mark_session_ended(request)
             return None
