@@ -190,7 +190,9 @@ def test_a_non_list_is_rejected(client, auth, entity):
         SALES,
         {"entity_id": entity.id, "electronic": "Visa", "delivery": []},
     )
-    assert resp.status_code == 400
+    # the schema refuses it: 422 in the shared error format (2026-12-25), naming the field
+    assert resp.status_code == 422
+    assert resp.json()["fields"] == {"electronic": "The electronic doesn't look right. Check it and try again."}
 
 
 @pytest.mark.django_db
@@ -459,7 +461,9 @@ def test_a_bad_date_is_400(client, auth, entity, value):
         OPENING,
         {"entity_id": entity.id, "opening_date": value, "cash_addition": 10},
     )
-    assert resp.status_code == 400
+    # no date at all is the schema's refusal (422, the shared error format, 2026-12-25); a date
+    # that doesn't parse is the route's own rule (400)
+    assert resp.status_code == (422 if value is None else 400)
 
 
 @pytest.mark.django_db

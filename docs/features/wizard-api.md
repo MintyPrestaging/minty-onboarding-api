@@ -186,7 +186,7 @@ New 2026-11-10 (Figma `LGkVZqcyxSIh6pp5ihDjXw` node 348:1007; the design is Mint
 asks how Minty keeps the books; on its own, the company answers two questions and picks its own
 accounts, with no Xero at all. Every route passes `entity_for_member` first, then the role check
 (`COA_VIEW` to read, `COA_CREATE`/`COA_UPDATE`/`COA_DELETE` to change; refused is 403
-`{"error": "Access denied"}`). Refusals are `{"error", "fields"?}` with Part 11 sentences: 400 for a
+`{"error": "Access denied"}`). Refusals are `{"error", "fields"?}` (the shared error format; a body the schema itself refuses is 422 since 2026-12-25, was 400) with Part 11 sentences: 400 for a
 field, 409 for a code or name another active account holds.
 
 | Route | Screen | What |
