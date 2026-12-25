@@ -187,7 +187,9 @@ XERO_API_BASE_URL = (os.environ.get("XERO_API_BASE_URL") or "https://api.xero.co
 LOG_DIR = BASE_DIR / "logs"
 
 LOGGING = logging_config(
-    {"minty-onboarding": "core.log", "minty-onboarding.http": "api.log"},
+    {"minty-onboarding": "core.log", "minty-onboarding.http": "api.log",
+     # minty_shared.* (tokens, client, ui_events): printed bare until 2026-12-25
+     "minty_shared": "core.log"},
     log_dir=LOG_DIR,
     no_propagate=["minty-onboarding.http"],
     level=os.environ.get("LOG_LEVEL", "INFO"),
