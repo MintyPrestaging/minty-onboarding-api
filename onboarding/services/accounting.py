@@ -333,12 +333,12 @@ IN_USE_BY_RECORDS = (
 def _clear_own_chart(entity_id) -> str | None:
     """Onboarding's choice is free (owner, 2026-11-11): choosing Xero takes away the accounts Minty
     made for the company - the business type's set, Auto Fill's and the person's own - and the
-    daily-closing choices that pointed at them, with no question asked. The hidden system rows
-    stay. A company whose reports or bills already use one of them keeps everything and is told
-    why (the sentence; None when cleared)."""
-    own = list(
-        AccountInfo.objects.filter(entity_id=entity_id, source__in=MINTY_MADE, is_system=False)
-    )
+    daily-closing choices that pointed at them, with no question asked - the hidden system rows
+    (Petty Cash, Bank, Amount Due to Director) too (2026-12-25, TESTING: kept on a Xero company,
+    never linked, they stopped its next reconnect's matching; choosing Minty again adds them back).
+    A company whose reports or bills already use one of them keeps everything and is told why (the
+    sentence; None when cleared)."""
+    own = list(AccountInfo.objects.filter(entity_id=entity_id, source__in=MINTY_MADE))
     if not own:
         return None
     ids = [a.id for a in own]

@@ -129,7 +129,9 @@ def test_a_connected_company_cannot_switch_to_minty_on_its_own(client, auth, ent
 def test_switching_to_xero_clears_the_accounts_minty_set_up(client, auth, minty, templates):
     """Onboarding's choice is free (owner, 2026-11-11): Xero takes the place of Minty's own chart, so
     every account Minty made - the business type's set, Auto Fill's and the person's own - goes,
-    with the daily-closing choices that pointed at them. The system rows stay, unseen."""
+    with the daily-closing choices that pointed at them. The hidden system rows (Petty Cash, Bank,
+    Amount Due to Director) go too (2026-12-25, TESTING: kept on a Xero company, never linked, they
+    stopped its next reconnect's matching - 1011 and 1021 each wanted a Xero bank account of their own)."""
     _answer(client, auth, minty)
     ids = [str(templates["Cleaning"].id)]
     post(
@@ -142,20 +144,23 @@ def test_switching_to_xero_clears_the_accounts_minty_set_up(client, auth, minty,
     EntityPettycashSettings.objects.filter(entity_id=minty.id).update(
         discrepancy_account_id=rent["id"]
     )
-    system = set(
-        AccountInfo.objects.filter(entity_id=minty.id, is_system=True).values_list("id", flat=True)
-    )
+    assert AccountInfo.objects.filter(entity_id=minty.id, is_system=True).exists()
 
     resp = post(client, auth, "/mode", {"entity_id": str(minty.id), "mode": "xero"})
 
     assert resp.status_code == 200, resp.content
     assert resp.json()["mode"] == "xero"
-    left = AccountInfo.objects.filter(entity_id=minty.id)
-    assert set(left.values_list("id", flat=True)) == system
-    assert EntityPettycashSettings.objects.get(entity_id=minty.id).discrepancy_account_id is None
-    assert (
-        not AccountModule.objects.filter(entity_id=minty.id).exclude(account_id__in=system).exists()
-    )
+    assert not AccountInfo.objects.filter(entity_id=minty.id).exists()
+    settings = EntityPettycashSettings.objects.get(entity_id=minty.id)
+    assert settings.discrepancy_account_id is None
+    assert settings.pettycash_account_id is None and settings.bank_account_id is None
+    assert settings.director_account_id is None
+    assert not AccountModule.objects.filter(entity_id=minty.id).exists()
+
+    # back to Minty: the shared rows come again
+    resp = post(client, auth, "/mode", {"entity_id": str(minty.id), "mode": "minty"})
+    assert resp.status_code == 200, resp.content
+    assert AccountInfo.objects.filter(entity_id=minty.id, is_system=True).exists()
 
 
 @pytest.mark.django_db
