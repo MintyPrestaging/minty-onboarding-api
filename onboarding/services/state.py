@@ -40,7 +40,13 @@ would assert a shared ordering that the frontend correctly refuses to share.
 import logging
 from datetime import datetime
 
-from minty_db.models import Entity, EntityPettycashSettings, EntitySetupSummary
+from minty_db.models import (
+    Entity,
+    EntityFunction,
+    EntityFunctionMap,
+    EntityPettycashSettings,
+    EntitySetupSummary,
+)
 from minty_shared.time import in_zone
 
 from core import xero_tokens
@@ -68,20 +74,26 @@ def company_day(value: datetime | str | None, zone_name: str | None) -> str | No
     return in_zone(value, zone_name).date().isoformat()
 
 
-def enabled_modules(setup) -> list[str]:
-    """Module codes enabled for the entity, in ``MODULE_CODES`` order, from its
-    ``entity_setup_summary`` row (None -> no modules).
-
-    FAIL CLOSED: the view counts a module on only where its map row says ``is_enabled``; no
-    row is OFF. Worth stating because Flask's version of this had drifted - it fell back to
-    the catalog's ``is_active`` (default True), so a brand-new entity answered "both modules
-    enabled" and ``derive_current_step`` skipped STEP_MODULE. The catalog's ``is_active``
-    says whether a module is OFFERED, never who may use it.
-    """
-    if setup is None:
-        return []
-    on = {MODULE_PETTY_CASH: setup.pettycash_module_enabled, MODULE_BILL: setup.bill_module_enabled}
-    return [code for code in MODULE_CODES if on.get(code)]
+def chosen_modules(entity_id) -> list[str]:
+    """The modules the wizard's module step chose, in ``MODULE_CODES`` order: each map row's
+    ``settings_json.chosen`` (the user, 2026-12-25: the step switches nothing on - All Set's trial
+    start does), or a module already switched on (a choice made before that, or a live company's).
+    No row is no module - FAIL CLOSED: Flask's version fell back to the catalog's ``is_active``
+    (default True), so a brand-new entity answered "both modules" and ``derive_current_step``
+    skipped STEP_MODULE. The catalog's ``is_active`` says whether a module is OFFERED, never who
+    may use it."""
+    codes = dict(
+        EntityFunction.objects.filter(function_code__in=MODULE_CODES).values_list(
+            "id", "function_code"
+        )
+    )
+    picked = set()
+    for function_id, enabled, settings in EntityFunctionMap.objects.filter(
+        entity_id=entity_id, entity_function_id__in=list(codes)
+    ).values_list("entity_function_id", "is_enabled", "settings_json"):
+        if enabled or (settings or {}).get("chosen"):
+            picked.add(codes[function_id])
+    return [code for code in MODULE_CODES if code in picked]
 
 
 def setup_summary(entity_id) -> EntitySetupSummary | None:
@@ -229,7 +241,7 @@ def get_onboarding_state(user_id, entity: Entity) -> dict:
     # the entity's setup row (entity_setup_summary) that the rest of the picture comes from.
     _reconcile_xero_disconnect(entity)
     setup = setup_summary(entity.id)
-    modules = enabled_modules(setup)
+    modules = chosen_modules(entity.id)
     xero = _xero_state(setup, entity.timezone)
     if entity.setup_mode:
         # Step 4 chooses the accounts now (2026-11-11), so Petty Cash's own step (5) is done once

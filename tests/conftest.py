@@ -284,6 +284,27 @@ def entity(db, user, countries):
 
 
 @pytest.fixture
+def choose_module(db, modules):
+    """Callable: the wizard's module step since 2026-12-25 - the choice kept in
+    ``settings_json.chosen``, the module left switched off until All Set starts its trial."""
+
+    def _choose(entity, code, chosen=True):
+        now = datetime.now(UTC)
+        return EntityFunctionMap.objects.create(
+            entity_id=entity.id,
+            entity_function_id=modules[code].id,
+            is_enabled=False,
+            settings_json={"chosen": chosen},
+            disabled_at=now,
+            created_by=None,
+            created_at=now,
+            updated_at=now,
+        )
+
+    return _choose
+
+
+@pytest.fixture
 def enable_module(db, modules):
     """Callable: turn a module on for an entity, the way subscription state would."""
 

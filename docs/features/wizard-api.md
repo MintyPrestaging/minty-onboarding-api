@@ -28,7 +28,7 @@ Stripe** (`services/plans.py`).
 ## Resume: `/state` and `/saved-step` (`services/state.py`, `steps.py`)
 
 **The `entities` row is the source of truth, not the browser.** `GET /state?entity_id=`
-rebuilds the whole picture from the database — modules, Xero and the opening balance from ONE
+rebuilds the whole picture from the database — the modules chosen from `entity_function_map` (`chosen_modules`, 2026-12-25), Xero and the opening balance from ONE
 `entity_setup_summary` row (a Postgres view, so the tests that read `/state` run in the
 Postgres pass only; the live Xero revoke check runs first), and the Step 6 flag from
 `entity_pettycash_settings.pettycash_account_id` (the view has no such column; c5a05 added
@@ -243,8 +243,12 @@ same rule.
 
 ## Proxied to Flask (`api_modules.py`, `api_billing.py`, `core/minty_client.py`)
 
-`POST /modules` (the map is a projection of subscription state — Flask owns it) and
-`POST /xero/disconnect` are forwarded as the caller with Flask's own status code.
+`POST /modules` (the map is a projection of subscription state — accounts-api owns the route) and
+`POST /xero/disconnect` are forwarded as the caller with its own status code. **The module step
+keeps the choice and switches nothing on (the user, 2026-12-25):** accounts-api writes each
+module's `settings_json.chosen`; `/state` (modules, `current_step`) and finalize's `setup_gaps` read
+`state.chosen_modules` (chosen, or already switched on - a choice made before), never the view's
+`*_module_enabled`; All Set's `/trials/start` switches each chosen module on as its trial starts.
 
 ## Proxied to minty-subscription-api (`api_billing.py`, `core/subscription_client.py`)
 

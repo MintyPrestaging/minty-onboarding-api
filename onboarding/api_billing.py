@@ -27,7 +27,7 @@ privilege of its own -- there is no service credential here to scope wrongly.
 import logging
 
 from minty_db.enums import EntityStatus
-from minty_db.models import EntityFunctionMap, EntityPettycashSettings
+from minty_db.models import EntityPettycashSettings
 from ninja import Body, Router, Status
 
 from core import minty_client, subscription_client
@@ -35,6 +35,7 @@ from core.exceptions import AccessDeniedError, UpstreamError
 from core.permissions import entity_for_member, require_entity_id
 from onboarding.services import accounting, sales_methods
 from onboarding.services import state as state_service
+from onboarding.services.plans import MODULE_BILL, MODULE_PETTY_CASH
 
 logger = logging.getLogger("minty-onboarding")
 
@@ -144,20 +145,22 @@ def setup_gaps(entity) -> list[dict]:
     publishing posts with (none for cash sales when the company banks them all);
     Payment Request needs Xero plus at least one ticked bill account code, and a default code
     (if one is set) that is ticked. Read from ``entity_setup_summary`` (a Postgres view) and,
-    for the default code, ``entity_bill_account_xero``; only when a module is on - a company
-    with none has nothing to check.
+    for the default code, ``entity_bill_account_xero``; only for the modules the wizard chose
+    (``state_service.chosen_modules``: chosen at the module step, switched on only once All Set
+    starts their trials - the user, 2026-12-25) - a company with none has nothing to check.
 
     Every company needs its business type, modules or not (the user, 2026-12-21; the database's
     ck_entities_business_type_live refuses a live company without one).
     """
     if entity.business_type is None:
         return [{"step": 4, "message": accounting.NO_BUSINESS_TYPE}]
-    if not EntityFunctionMap.objects.filter(entity_id=entity.id, is_enabled=True).exists():
+    chosen = state_service.chosen_modules(entity.id)
+    if not chosen:
         return []
     setup = state_service.setup_summary(entity.id)
     if setup is None:
         return []
-    pettycash, bills = setup.pettycash_module_enabled, setup.bill_module_enabled
+    pettycash, bills = MODULE_PETTY_CASH in chosen, MODULE_BILL in chosen
     gaps = []
     if accounting.minty_on_its_own(entity):
         # Xero optional (2026-11-10): no Xero, no Xero-only contacts, and a missing daily-closing

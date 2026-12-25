@@ -193,6 +193,23 @@ def test_modules_come_back_in_canonical_order(client, auth, entity, enable_modul
     assert state_of(client, auth, entity)["modules"] == ["PETTY_CASH", "PAYMENT_REQUEST"]
 
 
+@pytest.mark.django_db
+def test_a_chosen_module_counts_though_nothing_is_switched_on(client, auth, entity, choose_module):
+    """The user, 2026-12-25: the module step keeps the choice (``settings_json.chosen``) and
+    switches nothing on, so resume and the step order read the choice."""
+    choose_module(entity, "PAYMENT_REQUEST")
+    choose_module(entity, "PETTY_CASH")
+    body = state_of(client, auth, entity)
+    assert body["modules"] == ["PETTY_CASH", "PAYMENT_REQUEST"]
+    assert body["current_step"] == step_defs.STEP_ACCOUNTING
+
+
+@pytest.mark.django_db
+def test_a_module_chosen_then_unticked_is_not_a_module(client, auth, entity, choose_module):
+    choose_module(entity, "PETTY_CASH", chosen=False)
+    assert state_of(client, auth, entity)["modules"] == []
+
+
 # ---------------------------------------------------------------------------
 # Step derivation
 # ---------------------------------------------------------------------------

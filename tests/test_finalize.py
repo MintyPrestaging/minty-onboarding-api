@@ -209,6 +209,24 @@ def _trials_ok(monkeypatch):
 
 
 @requires_postgres
+def test_a_chosen_module_is_checked_before_going_live_though_not_switched_on(
+    client, auth, entity, choose_module, monkeypatch
+):
+    """The user, 2026-12-25: a chosen module stays off until All Set starts its trial, yet
+    finishing still checks what it needs."""
+    choose_module(entity, "PETTY_CASH")
+    rec = _trials_ok(monkeypatch)
+
+    resp = _finalize(client, auth, entity.id)
+
+    assert resp.status_code == 409
+    assert "Xero" in resp.json()["error"]
+    assert rec.calls == []
+    entity.refresh_from_db()
+    assert entity.status == "onboarding"
+
+
+@requires_postgres
 def test_petty_cash_without_xero_is_not_finalized(client, auth, entity, enable_module, monkeypatch):
     enable_module(entity, "PETTY_CASH")
     rec = _trials_ok(monkeypatch)
