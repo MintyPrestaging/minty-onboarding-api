@@ -409,6 +409,13 @@ claims `entity_id` and `user_id`; anything else 401). The person's rights are ch
   `minty_changed_at`. The reads list them apart (`archived_accounts`, `archived_contacts` - one archived
   in Xero too is listed). A connected company's chart is Xero's: an account or contact archived while
   disconnected comes back at the sync (accounts-api `sync.apply_accounts` / `apply_contacts`).
+- **A contact archived in Xero** (Tonari's "Cash Memo", the user 2026-12-29): accounts-api's sync marks
+  its copy (`xero_contact.status` = `ARCHIVED`, the copy of the contact's own organisation) and leaves
+  Minty's row active. The read moves it from `contacts` to `archived_contacts` with `archived_in_xero:
+  true` (`_archived_in_xero_ids`); Xero listing it again sets the copy back and it is a contact again.
+  Edit, archive and restore of it, and Settings' Add of its name, are refused 409 "<Name> is archived in
+  Xero. Restore it in Xero, and it comes back here after the next sync." (Xero's API can't unarchive a
+  contact). The pickers' "+ Add" of its name (`xero_lists.create_contact`) still returns that row.
 - Tests: `tests/test_chart.py`.
 
 ## Tests

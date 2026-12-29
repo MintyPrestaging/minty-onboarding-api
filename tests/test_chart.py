@@ -944,3 +944,67 @@ def test_a_minty_contact_of_a_live_company_is_archived_with_no_xero_call(client,
     assert call(client, user, live, "post", f"/contacts/{own.id}/archive", {}).status_code == 200
     assert call(client, user, live, "post", f"/contacts/{own.id}/restore", {}).status_code == 200
     assert xero.sent == []
+
+
+# ---- a contact archived in Xero (Tonari's "Cash Memo", the user 2026-12-29) ---------------------------
+
+ARCHIVED_IN_XERO = {"error": "Kee Wah is archived in Xero. Restore it in Xero, and it comes back here after the "
+                             "next sync."}
+
+
+def _archived_in_xero(entity, name="Kee Wah", guid="x-kee"):
+    """Minty's row still active; accounts-api's sync marked its copy ARCHIVED (Xero's by-id answer)."""
+    row = contact(entity, name, source="xero", xero_id=guid)
+    copy = xero_contact_copy(entity, guid, name, status="ARCHIVED")
+    XeroContactSync.objects.filter(id=row.id).update(xero_contact_link_id=copy.id)
+    return row, copy
+
+
+@pytest.mark.django_db
+def test_a_contact_archived_in_xero_is_listed_with_the_archived_ones(client, user, live, xero):
+    """Off the contacts list, under Archived with ``archived_in_xero`` (no Restore here: Xero's API
+    can't unarchive a contact); Minty's row stays active, so a restore in Xero brings it back."""
+    kee, copy = _archived_in_xero(live)
+    contact(live, "Sam's Fish")
+    read = call(client, user, live, "get", "/contacts").json()
+    assert [c["name"] for c in read["contacts"]] == ["Sam's Fish"]
+    assert read["contacts"][0]["archived_in_xero"] is False
+    assert [(c["name"], c["archived_in_xero"]) for c in read["archived_contacts"]] == [("Kee Wah", True)]
+    assert XeroContactSync.objects.get(id=kee.id).record_status == "active"
+
+    XeroContact.objects.filter(id=copy.id).update(status="ACTIVE")  # Xero lists it again
+    read = call(client, user, live, "get", "/contacts").json()
+    assert sorted(c["name"] for c in read["contacts"]) == ["Kee Wah", "Sam's Fish"]
+    assert read["archived_contacts"] == []
+
+
+@pytest.mark.django_db
+def test_a_copy_of_another_organisation_archived_doesnt_hide_the_contact(client, user, live, xero):
+    kee = contact(live, "Kee Wah", source="xero", xero_id="x-kee")
+    XeroContact.objects.create(entity_id=live.id, xero_org_id="99999999-2222-3333-4444-555555555555",
+                               xero_guid="x-kee", name="Kee Wah", status="ARCHIVED")
+    read = call(client, user, live, "get", "/contacts").json()
+    assert [c["id"] for c in read["contacts"]] == [str(kee.id)] and read["archived_contacts"] == []
+
+
+@pytest.mark.django_db
+def test_a_contact_archived_in_xero_is_not_archived_restored_or_edited_here(client, user, live, xero):
+    kee, _ = _archived_in_xero(live)
+    for method, path, body in (("post", f"/contacts/{kee.id}/archive", {}),
+                               ("post", f"/contacts/{kee.id}/restore", {}),
+                               ("patch", f"/contacts/{kee.id}", {"name": "Kee Wah Bakery"})):
+        refused = call(client, user, live, method, path, body)
+        assert (refused.status_code, refused.json()) == (409, ARCHIVED_IN_XERO), path
+    assert xero.sent == []
+    kee.refresh_from_db()
+    assert (kee.record_status, kee.name) == ("active", "Kee Wah")
+
+
+@pytest.mark.django_db
+def test_adding_the_name_of_a_contact_archived_in_xero_says_so_never_a_twin(client, user, live, xero):
+    kee, _ = _archived_in_xero(live)
+    """Settings' Add says why (it sits under Archived); the pickers' "+ Add" finds that row (xero_lists)."""
+    resp = call(client, user, live, "post", "/contacts", {"name": "kee wah"})
+    said = ARCHIVED_IN_XERO["error"]
+    assert (resp.status_code, resp.json()) == (409, {"error": said, "fields": {"name": said}})
+    assert XeroContactSync.objects.filter(entity_id=live.id).count() == 1 and xero.sent == []

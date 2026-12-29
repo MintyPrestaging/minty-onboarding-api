@@ -43,7 +43,7 @@ import re
 import uuid
 
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
 from minty_db.models import (
     AccountInfo,
     AccountModule,
@@ -545,6 +545,9 @@ def _contact_name(payload: dict) -> str:
 
 def _taken(entity_id, name: str, exclude=None) -> None:
     holder = _holder(entity_id, name, exclude)
+    if holder is not None and holder.id in _archived_in_xero_ids(entity_id):
+        sentence = ARCHIVED_IN_XERO.format(name=holder.name)
+        raise _Stop({"error": sentence, "fields": {"name": sentence}}, 409)
     if holder is not None:
         sentence = f"{holder.name} is already in your contacts. Use that one, or choose another name."
         raise _Stop({"error": sentence, "fields": {"name": sentence}}, 409)
@@ -587,6 +590,21 @@ def _archived_contacts(entity_id) -> list[XeroContactSync]:
     return sorted(rows, key=lambda c: _key(c.name))
 
 
+#: A contact archived in Xero (Tonari's "Cash Memo", the user 2026-12-29): listed with the archived ones
+#: but changed only in Xero - Xero's API can't unarchive a contact.
+ARCHIVED_IN_XERO = "{name} is archived in Xero. Restore it in Xero, and it comes back here after the next sync."
+
+
+def _archived_in_xero_ids(entity_id) -> set:
+    """The company's active contacts whose copy for their organisation reads ARCHIVED: accounts-api's
+    sync marks it from Xero's by-id answer (Xero's list leaves archived contacts out) and sets it back
+    to ACTIVE once Xero lists it again. Minty's row stays active (the user, 2026-12-29), as Petty Cash's
+    and Payment Request's pickers read it."""
+    archived = XeroContact.objects.filter(entity_id=entity_id, xero_org_id=OuterRef("xero_org_id"),
+                                          xero_guid=OuterRef("xero_contact_id"), status="ARCHIVED")
+    return set(_active_contacts(entity_id).filter(Exists(archived)).values_list("id", flat=True))
+
+
 def _contacts_used(entity_id) -> set:
     """The contacts something uses: an expense line, a bill, a contact combined into it, or one of
     daily closing's contacts."""
@@ -602,12 +620,13 @@ def _contacts_used(entity_id) -> set:
     return used | {v for v in (settings or {}).values() if v}
 
 
-def _contact_row(contact: XeroContactSync, used: bool, uses=None) -> dict:
+def _contact_row(contact: XeroContactSync, used: bool, uses=None, archived_in_xero: bool = False) -> dict:
     # xero_id: how the apps' pickers name a contact (its Xero id, else its own id)
     note, can_archive = _used_sentence(contact.name, "contact", *uses) if uses else (None, False)
     return {"id": str(contact.id), "name": contact.name, "own": contact.source in OWNED, "source": contact.source,
             "in_xero": bool(contact.xero_contact_id), "xero_id": contact.xero_contact_id or None, "used": used,
-            "used_note": note, "can_archive": can_archive}
+            "used_note": note, "can_archive": can_archive and not archived_in_xero,
+            "archived_in_xero": archived_in_xero}
 
 
 def _own_contact(entity_id, contact_id) -> XeroContactSync:
@@ -617,17 +636,31 @@ def _own_contact(entity_id, contact_id) -> XeroContactSync:
         contact = None
     if contact is None:
         raise _Stop(CONTACT_GONE, 404)
+    _not_archived_in_xero(entity_id, contact)
     return contact
+
+
+def _not_archived_in_xero(entity_id, contact: XeroContactSync) -> None:
+    """Edit, archive and restore leave a contact archived in Xero alone: it changes in Xero (409)."""
+    if contact.id in _archived_in_xero_ids(entity_id):
+        raise _Stop({"error": ARCHIVED_IN_XERO.format(name=contact.name)}, 409)
 
 
 @_answer
 def contacts(user_id, entity_id) -> tuple[dict, int]:
     entity = _gate(user_id, entity_id, Permission.COA_VIEW)
     used = _contacts_used(entity_id)
-    rows = sorted(_active_contacts(entity_id), key=lambda c: _key(c.name))
+    in_xero_archived = _archived_in_xero_ids(entity_id)
+    everyone = sorted(_active_contacts(entity_id), key=lambda c: _key(c.name))
+    rows = [c for c in everyone if c.id not in in_xero_archived]
     uses = _contact_uses(entity_id, [c.id for c in rows if c.id in used])
+    # archived in Xero: under Archived with the badge, no Restore (the user, 2026-12-29)
+    archived = sorted([*(_contact_row(c, c.id in used, archived_in_xero=True) for c in everyone
+                         if c.id in in_xero_archived),
+                       *(_contact_row(c, c.id in used) for c in _archived_contacts(entity_id))],
+                      key=lambda r: _key(r["name"]))
     return {"contacts": [_contact_row(c, c.id in used, uses.get(c.id)) for c in rows],
-            "archived_contacts": [_contact_row(c, c.id in used) for c in _archived_contacts(entity_id)],
+            "archived_contacts": archived,
             "xero_live": xero_connected(entity),
             "matching_open": accounting.linked_row_waits(entity), "permissions": _rights(user_id, entity_id)}, 200
 
@@ -803,6 +836,12 @@ def restore_contact(user_id, entity_id, contact_id) -> tuple[dict, int]:
     entity = _gate(user_id, entity_id, Permission.COA_CREATE)
     contact = next((c for c in _archived_contacts(entity_id) if str(c.id) == str(contact_id)), None)
     if contact is None:
+        try:
+            held = _active_contacts(entity_id).filter(id=uuid.UUID(str(contact_id))).first()
+        except ValueError:
+            held = None
+        if held is not None:
+            _not_archived_in_xero(entity_id, held)
         raise _Stop(CONTACT_GONE, 404)
     _taken(entity_id, contact.name, exclude=contact.id)
     _contact_status(entity, contact, "ACTIVE")
