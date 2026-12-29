@@ -306,10 +306,29 @@ def set_mode(user_id, entity_id, mode) -> tuple[dict, int]:
                 return {"error": refused}, 409
         if entity.setup_mode != mode:
             entity.setup_mode = mode
-            entity.save(update_fields=["setup_mode"])
+            fields = ["setup_mode"]
+            # The steps after Accounting Setup were saved with the accounts this switch takes away
+            # or puts back (TESTING 2026-12-29: Minty -> Xero -> Minty resumed on step 8 with no
+            # account code), so the wizard comes back to step 4 and goes through them again.
+            if entity.onboarding_saved_step and entity.onboarding_saved_step > SETUP_STEP:
+                entity.onboarding_saved_step = SETUP_STEP
+                fields.append("onboarding_saved_step")
+            entity.save(update_fields=fields)
             added = _minty_path_accounts(user_id, entity)
             logger.info("accounting: entity %s set up with %s (%s accounts added)", entity_id, mode, added)
     return answers(entity), 200
+
+
+#: Accounting Setup's step (``steps.STEP_ACCOUNTING``): where a change of mode sends the wizard back.
+SETUP_STEP = 4
+
+
+def petty_cash_codes_ticked(entity_id) -> bool:
+    """At least one account is ticked for Petty Cash (its ``account_module`` row on): what Petty
+    Cash Settings' Account Code saves on the Minty path."""
+    return AccountModule.objects.filter(
+        entity_id=entity_id, module_code="PETTY_CASH", is_active=True
+    ).exists()
 
 
 def _minty_path_accounts(user_id, entity: Entity) -> int:

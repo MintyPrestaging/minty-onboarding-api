@@ -250,6 +250,10 @@ def get_onboarding_state(user_id, entity: Entity) -> dict:
         account_codes_done = setup is not None and (
             setup.start_date is not None or setup.opening_skipped_at is not None
         )
+        # On the Minty path its Account Code is Petty Cash's own too: at least one ticked (TESTING
+        # 2026-12-29: after Minty -> Xero -> Minty the opening balance stayed and the codes didn't).
+        if account_codes_done and accounting.minty_on_its_own(entity):
+            account_codes_done = accounting.petty_cash_codes_ticked(entity.id)
     else:
         account_codes_done = _account_codes_done(entity.id)
     current_step = derive_current_step(entity, modules, xero, account_codes_done)

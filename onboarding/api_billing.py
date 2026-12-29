@@ -199,6 +199,10 @@ def setup_gaps(entity) -> list[dict]:
                     "message": f"Choose the petty cash contacts ({chosen} of {len(contacts)} set).",
                 }
             )
+    if pettycash and accounting.minty_on_its_own(entity) and not accounting.petty_cash_codes_ticked(entity.id):
+        # Petty Cash Settings' Account Code: what a petty cash expense may use (TESTING 2026-12-29:
+        # a switch Minty -> Xero -> Minty took them away and Complete didn't ask)
+        gaps.append({"step": 6, "message": "Tick at least one petty cash account code."})
     if pettycash:
         # each ticked Electronic / Delivery account needs a method (the user, 2026-12-11, as Petty
         # Cash Settings); step 5's Save & Exit may leave one empty, finishing may not

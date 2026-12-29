@@ -24,6 +24,7 @@ from minty_db.models import (
 )
 
 from core import xero_tokens
+from onboarding.services import accounting
 from onboarding.services import state as state_service
 from onboarding.services import steps as step_defs
 from tests.conftest import make_token, requires_postgres, typed
@@ -303,6 +304,10 @@ def test_a_skipped_opening_balance_resumes_past_petty_cash_and_says_so(
     EntityPettycashSettings.objects.create(
         entity_id=entity.id, opening_skipped_at=timezone.now()
     )
+    # on the Minty path a petty cash account code is ticked too (TESTING 2026-12-29)
+    entity.refresh_from_db()
+    accounting._create(None, entity, "6100", "Cleaning", "expense", None, source="template",
+                       modules=(True, True))
     state = state_of(client, auth, entity)
     assert state["current_step"] == step_defs.STEP_INVITE
     assert state["opening_skipped"] is True

@@ -265,6 +265,9 @@ def test_resume_reads_the_saved_opening_balance(user, minty, enable_module):
     # choosing Minty made the row (the type came first: its accounts were added then)
     EntityPettycashSettings.objects.update_or_create(entity_id=minty.id,
                                                      defaults={"start_date": datetime.date(2026, 11, 1)})
+    # and, on the Minty path, a petty cash account code ticked (TESTING 2026-12-29)
+    assert state.get_onboarding_state(user.id, minty)["current_step"] == 5
+    _own(minty, "6100", "Cleaning")
     assert state.get_onboarding_state(user.id, minty)["current_step"] == 3
 
 
