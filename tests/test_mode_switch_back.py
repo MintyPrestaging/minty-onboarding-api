@@ -92,6 +92,7 @@ def test_a_change_before_accounting_setup_was_passed_keeps_the_saved_step(client
 # ---- resume ---------------------------------------------------------------------------------------
 
 
+@requires_postgres
 @pytest.mark.django_db
 def test_a_minty_company_with_its_opening_balance_but_no_petty_cash_code_resumes_at_petty_cash(
     user, minty, enable_module
@@ -104,6 +105,7 @@ def test_a_minty_company_with_its_opening_balance_but_no_petty_cash_code_resumes
     assert state.get_onboarding_state(user.id, minty)["current_step"] == 3
 
 
+@requires_postgres
 @pytest.mark.django_db
 def test_an_unticked_petty_cash_code_does_not_count(user, minty, enable_module):
     enable_module(minty, "PETTY_CASH")
