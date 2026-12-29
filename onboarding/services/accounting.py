@@ -255,12 +255,18 @@ def setup(user_id, entity_id) -> tuple[dict, int]:
         for kind, types in KINDS.items()
     }
     by_id = {a.id: a for a in accounts}
+    suggestions = _role_suggestions(entity)
     slots = {}
     for role in _slot_roles(entity):
         column, types = SLOTS[role]
         chosen = by_id.get(getattr(settings, column, None)) if settings else None
         slots[role] = {
             "account": _row(chosen) if chosen else None,
+            # the business type's own pick, still in place (2026-12-29: step 4 shows it, so a
+            # company doesn't go on with Cash over/shortage unseen)
+            "suggested": chosen is not None
+            and chosen.source == "template"
+            and (role, chosen.code or "", chosen.name.strip().lower()) in suggestions,
             "options": [_row(a) for a in accounts if a.account_type in types],
         }
     types = sorted(
@@ -268,6 +274,8 @@ def setup(user_id, entity_id) -> tuple[dict, int]:
     )
     return {
         **answers(entity),
+        # the template set the suggestions come from ("None of these" takes General's)
+        "suggested_for": template_set(entity),
         "connected": xero_connected(entity),
         "accounts": lists,
         "slots": slots,
@@ -275,6 +283,16 @@ def setup(user_id, entity_id) -> tuple[dict, int]:
         "next_code": {t: next_code(entity_id, t) for t in types},
         "types": [{"value": t, "label": TYPE_WORDS[t]} for t in types],
     }, 200
+
+
+def _role_suggestions(entity: Entity) -> set[tuple[str, str, str]]:
+    """``(role, code, lower-case name)`` of each template row that fills a daily-closing account for
+    this company (``pettycash_role``): what its business type suggests for each."""
+    return {
+        (t.pettycash_role, t.code or "", t.name.strip().lower())
+        for t in _templates(entity)
+        if t.pettycash_role in SLOTS
+    }
 
 
 # ---- 4.1 and 4.2: the answers -----------------------------------------------------------------

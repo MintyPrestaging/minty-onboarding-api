@@ -1015,6 +1015,47 @@ def test_the_slot_options_list_only_the_right_types(client, auth, minty, templat
     assert {o["name"] for o in slots["petty_cash"]["options"]} == {"Petty Cash", "Bank Account"}
 
 
+@pytest.fixture
+def over_short(templates):
+    """The shared Cash over/shortage row, which fills the discrepancy account (seed_catalogue's 6998)."""
+    return AccountTemplate.objects.create(
+        code="6998", name="Cash over/shortage", type="expense", pettycash_role="discrepancy"
+    )
+
+
+@pytest.mark.django_db
+def test_a_slot_the_template_filled_is_marked_suggested(client, auth, minty, over_short):
+    """2026-12-29: step 4 shows which daily-closing accounts the business type suggested."""
+    _answer(client, auth, minty)
+    body = _setup(client, auth, minty)
+    assert body["suggested_for"] == "fnb"
+    assert body["slots"]["discrepancy"]["account"]["code"] == "6998"
+    assert body["slots"]["discrepancy"]["suggested"] is True
+    assert body["slots"]["petty_cash"]["suggested"] is True
+
+
+@pytest.mark.django_db
+def test_a_slot_the_person_chose_is_not_suggested(client, auth, minty, over_short):
+    _answer(client, auth, minty)
+    own = _add(client, auth, minty, code="405", name="Till differences", type="expense").json()["account"]["id"]
+    assert post(client, auth, "/slots", {"entity_id": str(minty.id), "role": "discrepancy", "account_id": own}
+                ).status_code == 200
+    slot = _setup(client, auth, minty)["slots"]["discrepancy"]
+    assert slot["account"]["id"] == own and slot["suggested"] is False
+
+
+@pytest.mark.django_db
+def test_an_empty_slot_is_not_suggested(client, auth, minty):
+    slot = _setup(client, auth, minty)["slots"]["discrepancy"]
+    assert slot["account"] is None and slot["suggested"] is False
+
+
+@pytest.mark.django_db
+def test_none_of_these_is_suggested_for_the_general_set(client, auth, minty, over_short):
+    _answer(client, auth, minty, business="other")
+    assert _setup(client, auth, minty)["suggested_for"] == "general"
+
+
 # ---- who may ---------------------------------------------------------------------------------------
 
 
