@@ -23,6 +23,8 @@ Note the order: membership is checked BEFORE existence. That is deliberate and w
 reading 403 against 404.
 """
 
+import uuid
+
 from minty_db.models import Entity, User, UserEntity
 from minty_shared import logctx
 
@@ -38,10 +40,15 @@ SETUP_OWNER_ONLY = "This entity is still being set up by the person who started 
 
 
 def require_entity_id(entity_id) -> str:
-    """The trimmed entity id, or raise the 400 Flask raises."""
+    """The trimmed entity id, or raise the 400 Flask raises. A malformed one is a 400 too (dev,
+    2026-12-25: Django's "is not a valid UUID" reached the database lookup and answered 500)."""
     entity_id = (entity_id or "").strip()
     if not entity_id:
         raise OnboardingValidationError("entity_id is required")
+    try:
+        uuid.UUID(entity_id)
+    except ValueError:
+        raise OnboardingValidationError("entity_id is not valid") from None
     return entity_id
 
 

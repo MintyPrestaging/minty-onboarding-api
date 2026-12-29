@@ -28,7 +28,7 @@ reference ones (`server-time`, `currencies`, `countries`). `OnboardingBearerAuth
   door**, unlike minty-payment-request-api: the first authenticated call, `POST /create`, exists to
   create the company the caller will then hold a role on. Every endpoint that names an
   entity checks membership itself — `core/permissions.entity_for_member(user_id,
-  entity_id)` (a `user_entity` row, else 403 with Flask's wording). **While the company is still
+  entity_id)` (a `user_entity` row, else 403 with Flask's wording). Before that, a missing `entity_id` is 400 `"entity_id is required"` and a malformed one (not a UUID) 400 `"entity_id is not valid"` (`require_entity_id`; it answered 500 until 2026-12-29). **While the company is still
   onboarding, only the person who started it may set it up (owner, 2026-12-08):** its subscriber
   (`entities.subscriber_user_id`, the creator from creation) or a superuser member. Any other member,
   any role, approved or not, is 403 `{"error": "This entity is still being set up by the person who

@@ -70,6 +70,32 @@ def test_missing_entity_id_is_400(client, auth):
     assert resp.status_code == 400
     assert resp.json() == {"error": "entity_id is required"}
 
+# A malformed id was Django's unhandled "is not a valid UUID" - a 500 with a traceback (the user's
+# bad-input test on dev, 2026-12-25). It is the same 400 as a missing one, on every route shape.
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad", ["not-a-uuid", "1234", "' OR 1=1 --"])
+def test_a_malformed_entity_id_is_400_not_500(client, auth, bad):
+    resp = client.get(STATE, {"entity_id": bad}, **auth)
+    assert resp.status_code == 400, resp.content
+    assert resp.json() == {"error": "entity_id is not valid"}
+
+
+@pytest.mark.django_db
+def test_a_malformed_entity_id_in_a_body_is_400(client, auth):
+    resp = client.post("/api/onboarding/accounting/business",
+                       {"entity_id": "not-a-uuid", "business_type": "fnb", "uses_sales_cash": True},
+                       content_type="application/json", **auth)
+    assert resp.status_code == 400, resp.content
+    assert resp.json() == {"error": "entity_id is not valid"}
+
+
+@pytest.mark.django_db
+def test_a_malformed_entity_id_in_the_path_is_400(client, auth):
+    resp = client.put("/api/onboarding/entity/not-a-uuid", {"entity_name": "X"},
+                      content_type="application/json", **auth)
+    assert resp.status_code == 400, resp.content
+    assert resp.json() == {"error": "entity_id is not valid"}
+
 
 @pytest.mark.django_db
 def test_non_member_is_403(client, other_user, entity):
