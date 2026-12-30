@@ -484,7 +484,7 @@ def test_a_live_companys_contact_links_to_xeros_of_that_name_else_is_made_there(
     assert linked.json()["contact"]["xero_id"] == "x-sam"
 
     call(client, user, live, "post", "/contacts", {"name": "Kee Wah"})
-    assert [p["searchTerm"] for p in xero.searched] == ["Kee Wah"]  # Xero searched first (C5)
+    assert [p["searchTerm"] for p in xero.searched] == ["Kee"]  # Xero searched first (C5), its longest word
     assert xero.sent == [("POST", "Contacts", {"Contacts": [{"Name": "Kee Wah", "IsCustomer": False,
                                                              "IsSupplier": True}]})]
     assert XeroContactSync.objects.get(entity_id=live.id, name="Kee Wah").xero_contact_id == "x-con-1"
@@ -1008,3 +1008,55 @@ def test_adding_the_name_of_a_contact_archived_in_xero_says_so_never_a_twin(clie
     said = ARCHIVED_IN_XERO["error"]
     assert (resp.status_code, resp.json()) == (409, {"error": said, "fields": {"name": said}})
     assert XeroContactSync.objects.filter(entity_id=live.id).count() == 1 and xero.sent == []
+
+
+# ---- Settings matches contact names as Petty Cash and Payment Request do (the user, 2026-12-29) -----
+# case, spaces AND symbols ignored (``minty_shared.names``): "_Forten Limited" is "Forten Limited".
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("held, typed", [("Forten Limited", "_Forten Limited"), ("7 Eleven", "7-Eleven")])
+def test_a_name_typed_with_a_symbol_is_the_contact_already_held(client, user, entity, held, typed):
+    contact(entity, held)
+    resp = call(client, user, entity, "post", "/contacts", {"name": typed})
+    assert resp.status_code == 409
+    assert resp.json()["error"] == f"{held} is already in your contacts. Use that one, or choose another name."
+    assert XeroContactSync.objects.filter(entity_id=entity.id).count() == 1
+
+
+@pytest.mark.django_db
+def test_a_rename_to_a_name_held_with_a_symbol_is_refused(client, user, entity):
+    contact(entity, "Forten Limited")
+    other = contact(entity, "Kee Wah")
+    resp = call(client, user, entity, "patch", f"/contacts/{other.id}", {"name": "_Forten Limited"})
+    assert resp.status_code == 409
+    assert XeroContactSync.objects.get(id=other.id).name == "Kee Wah"
+
+
+@pytest.mark.django_db
+def test_a_live_company_links_xeros_contact_typed_with_a_symbol_never_a_twin(client, user, live, xero):
+    """Xero's search is a substring search: asked for the name's longest word, so "_Forten Limited"
+    finds Xero's "Forten Limited" and nothing is made there."""
+    xero.found = [{"ContactID": "x-fl", "Name": "Forten Limited", "ContactStatus": "ACTIVE"}]
+    resp = call(client, user, live, "post", "/contacts", {"name": "_Forten Limited"})
+    assert resp.status_code == 201 and resp.json()["contact"]["xero_id"] == "x-fl"
+    assert resp.json()["contact"]["name"] == "Forten Limited"
+    assert [p["searchTerm"] for p in xero.searched] == ["Limited"]
+    assert xero.sent == []
+
+
+@pytest.mark.django_db
+def test_a_stored_xero_copy_typed_with_a_symbol_is_linked(client, user, live, xero):
+    XeroContact.objects.create(entity_id=live.id, xero_org_id=ORG, xero_guid="x-7", name="7 Eleven", status="ACTIVE")
+    resp = call(client, user, live, "post", "/contacts", {"name": "7-Eleven"})
+    assert resp.status_code == 201 and resp.json()["contact"]["xero_id"] == "x-7"
+    assert xero.sent == [] and xero.searched == []
+
+
+@pytest.mark.django_db
+def test_a_deleted_contact_typed_with_a_symbol_comes_back(client, user, entity):
+    gone = contact(entity, "Forten Limited")
+    XeroContactSync.objects.filter(id=gone.id).update(record_status="archived")
+    resp = call(client, user, entity, "post", "/contacts", {"name": "_Forten Limited"})
+    assert resp.status_code == 201 and resp.json()["contact"]["id"] == str(gone.id)
+    assert resp.json()["message"] == "Forten Limited is back."

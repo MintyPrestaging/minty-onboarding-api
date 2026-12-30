@@ -380,10 +380,13 @@ claims `entity_id` and `user_id`; anything else 401). The person's rights are ch
   day (the old rule) still come back when added again. A contact's read still carries `used_note` /
   `can_archive`; a `used_note` with `can_archive: false` is the Petty Cash Settings sentence, which
   Settings' Archive dialog shows instead of archiving.
-- **No duplicate contacts.** Names are unique per company among active ones (case and inner spaces
-  ignored; 409 naming the existing one). A live company's new contact links to Xero's contact of
-  that name - the stored copies, then a live `GET /Contacts?searchTerm=` narrowed to the exact name
-  (owner's decisions doc C5, 2026-11-19) - before making one there as a supplier; a Minty-made
+- **No duplicate contacts.** Names are unique per company among active ones (case, spaces AND
+  symbols ignored - `minty_shared.names`, as Petty Cash and Payment Request since the user's
+  2026-12-29 rule: "_Forten Limited" is "Forten Limited", "7-Eleven" is "7 Eleven"; was case and
+  inner spaces only; 409 naming the existing one, on add, rename and restore; a name with no
+  letters never matches). A live company's new contact links to Xero's contact of that name - the
+  stored copies, then a live `GET /Contacts?searchTerm=` for the name's longest word
+  (`names.search_term`) narrowed to the same name (owner's decisions doc C5, 2026-11-19) - before making one there as a supplier; a Minty-made
   contact met while live goes into Xero then (`find_or_make_contact`, also behind the wizard's
   `/contacts/create`). Xero not answering the search adds nothing (502). Linked to an existing Xero
   contact, the contact takes Xero's name (case and spacing as Xero has them) and its bills follow

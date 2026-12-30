@@ -55,6 +55,7 @@ from minty_db.models import (
     XeroContactSync,
 )
 from minty_shared import accounts as rules
+from minty_shared import names
 
 from core import xero_client
 from core.policy import Permission, has_permission_by_user_id
@@ -528,8 +529,10 @@ def _active_contacts(entity_id):
 
 
 def _holder(entity_id, name: str, exclude=None) -> XeroContactSync | None:
-    key = _key(name)
-    return next((c for c in _active_contacts(entity_id).exclude(id=exclude) if _key(c.name) == key), None)
+    """The company's active contact of that name: case, spaces AND symbols ignored
+    (``minty_shared.names``, as Petty Cash and Payment Request - the user, 2026-12-29: "_Forten
+    Limited" is "Forten Limited", "7-Eleven" is "7 Eleven")."""
+    return next((c for c in _active_contacts(entity_id).exclude(id=exclude) if names.same_name(c.name, name)), None)
 
 
 def _contact_name(payload: dict) -> str:
@@ -667,24 +670,25 @@ def contacts(user_id, entity_id) -> tuple[dict, int]:
 
 def _xero_contact_for(token, entity: Entity, name: str, customer: bool = False) -> tuple[str, str]:
     """The Xero contact of that name the company doesn't hold yet - from the stored copies, else
-    searched live (``GET /Contacts?searchTerm=``, Xero's loose case-insensitive search, so only the
-    exact name counts) - else a new one made in Xero as a supplier (``customer``: as a customer, the
+    searched live (``GET /Contacts?searchTerm=``, Xero's loose case-insensitive substring search, so
+    it is asked for the name's longest word - ``names.search_term``: "_Forten Limited" finds "Forten
+    Limited" - and only the same name counts) - else a new one made in Xero as a supplier (``customer``: as a customer, the
     Cash Sales contact). ``(ContactID, Xero's name)``; never a twin in Xero (owner's decisions doc C5,
     2026-11-19)."""
     held = set(XeroContactSync.objects.filter(entity_id=entity.id, xero_contact_id__isnull=False)
                .values_list("xero_contact_id", flat=True))
     copy = next((c for c in XeroContact.objects.filter(entity_id=entity.id, xero_org_id=str(entity.xero_org_id),
                                                        status="ACTIVE")
-                 if _key(c.name) == _key(name) and c.xero_guid not in held), None)
+                 if names.same_name(c.name, name) and c.xero_guid not in held), None)
     if copy is not None:
         return copy.xero_guid, copy.name
     try:
         found = xero_client.get(token, entity.xero_org_id, "Contacts",
-                                {"searchTerm": " ".join(name.split()), "page": 1}).get("Contacts") or []
+                                {"searchTerm": names.search_term(name), "page": 1}).get("Contacts") or []
     except xero_client.XeroUnanswered:
         raise _Stop(UNANSWERED, 502) from None
     match = next((c for c in found
-                  if c.get("ContactID") and _key(c.get("Name")) == _key(name) and c["ContactID"] not in held
+                  if c.get("ContactID") and names.same_name(c.get("Name"), name) and c["ContactID"] not in held
                   and str(c.get("ContactStatus") or "ACTIVE").upper() == "ACTIVE"), None)
     if match is not None:
         return match["ContactID"], match.get("Name") or name
@@ -754,11 +758,11 @@ def _bring_contact_back(entity: Entity, name: str, token) -> XeroContactSync | N
     or - its row gone - Xero's archived contact of the name linked to a new row as it stands. None
     when there is none. While live a linked one is set ACTIVE in Xero first, like Xero's own restore
     (owner, 2026-12-02; was C4's "never restored")."""
-    key = _key(name)
     if _holder(entity.id, name) is not None:
         return None
     gone = sorted((c for c in XeroContactSync.objects.filter(entity_id=entity.id, record_status="archived",
-                                                             merged_into__isnull=True) if _key(c.name) == key),
+                                                             merged_into__isnull=True)
+                   if names.same_name(c.name, name)),
                   key=lambda c: not c.xero_contact_id)
     if gone:
         row = gone[0]
@@ -773,7 +777,7 @@ def _bring_contact_back(entity: Entity, name: str, token) -> XeroContactSync | N
     held = set(XeroContactSync.objects.filter(entity_id=entity.id, xero_contact_id__isnull=False)
                .values_list("xero_contact_id", flat=True))
     copy = next((c for c in XeroContact.objects.filter(entity_id=entity.id, xero_org_id=str(entity.xero_org_id))
-                 .exclude(status="ACTIVE") if _key(c.name) == key and c.xero_guid not in held), None)
+                 .exclude(status="ACTIVE") if names.same_name(c.name, name) and c.xero_guid not in held), None)
     if copy is None:
         return None
     _restore_in_xero(token, entity, copy.xero_guid)
