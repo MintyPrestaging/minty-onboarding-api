@@ -106,6 +106,13 @@ account shares it. Blank means the payer's own address is used instead.
 ## Petty-cash setup (`api_pettycash.py`)
 
 - `GET/POST /sales-methods` — the electronic and delivery methods, **reconciled** to the
+  submitted name lists. **A name is on one list only (the user, 2026-12-30;
+  `_refuse_other_list`):** a name on both lists, Minty's method of the other type, or the
+  company's own of the other type that a report used is 400 "<name> is already used in
+  Electronic. Use a different name." - production's "Not Used" in both lists linked the
+  electronic row twice and left no delivery method while the save answered 200. The company's
+  own that no report used may move lists (its row's `type` switches; one own row per name).
+  The log line counts what was stored. Before that:
   submitted name lists, never delete-and-reinsert (`services/sales_methods.py`; catalogue
   rows are shared and get-or-created; permission `SALES_METHOD_CREATE`). Free lists with no
   account link (owner, 2026-11-11: the one-day link to step 4's sales categories is gone, and

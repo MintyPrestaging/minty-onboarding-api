@@ -219,6 +219,62 @@ def test_cash_is_untouched_by_this_screen(client, auth, entity):
 
 
 # ---------------------------------------------------------------------------
+# A name is on one list only (the user, 2026-12-30)
+# ---------------------------------------------------------------------------
+@pytest.mark.django_db
+def test_the_same_name_in_both_lists_is_refused_and_nothing_changes(client, auth, entity):
+    """Production, 2026-12-30: "Not Used" in both lists linked the electronic row twice and left
+    the entity with no delivery method, while the save answered 200."""
+    set_methods(client, auth, entity, electronic=["Kpay"], delivery=["Keeta"])
+    before = sorted(EntitySaleSetting.objects.filter(entity_id=entity.id).values_list("sale_id", "is_active"))
+
+    resp = set_methods(client, auth, entity, electronic=["Kpay", "Not Used"], delivery=["Keeta", "not used"])
+
+    assert resp.status_code == 400
+    assert resp.json()["error"] == "not used is already used in Electronic. Use a different name."
+    assert sorted(EntitySaleSetting.objects.filter(entity_id=entity.id).values_list("sale_id", "is_active")) == before
+    assert not SaleInfo.objects.filter(sale_name__iexact="not used").exists()
+
+
+@pytest.mark.django_db
+def test_mintys_method_of_the_other_type_is_refused(client, auth, entity):
+    mintys("Visa")
+
+    resp = set_methods(client, auth, entity, electronic=[], delivery=["visa"])
+
+    assert resp.status_code == 400
+    assert resp.json()["error"] == "visa is already used in Electronic. Use a different name."
+    assert not EntitySaleSetting.objects.filter(entity_id=entity.id).exists()
+
+
+@pytest.mark.django_db
+def test_an_own_name_may_move_to_the_other_list(client, auth, entity):
+    set_methods(client, auth, entity, electronic=["Kpay"], delivery=["Keeta"])
+
+    resp = set_methods(client, auth, entity, electronic=[], delivery=["Keeta", "Kpay"])
+
+    assert resp.status_code == 200, resp.json()
+    assert get_methods(client, auth, entity)["delivery"] == ["Keeta", "Kpay"]
+    assert get_methods(client, auth, entity)["electronic"] == []
+    assert SaleInfo.objects.get(sale_name="Kpay", entity_id=entity.id).type == "delivery"
+
+
+@pytest.mark.django_db
+def test_an_own_name_a_report_used_may_not_move(client, auth, entity):
+    set_methods(client, auth, entity, electronic=["Kpay"], delivery=["Keeta"])
+    kpay = SaleInfo.objects.get(sale_name="Kpay")
+    report = Report.objects.create(id=uuid.uuid4(), entity_id=entity.id, transaction_date=date(2026, 11, 1))
+    ReportSale.objects.create(id=uuid.uuid4(), report_id=report.id, sale_id=kpay.id, amount=Decimal("5"))
+
+    resp = set_methods(client, auth, entity, electronic=[], delivery=["Keeta", "Kpay"])
+
+    assert resp.status_code == 400
+    assert resp.json()["error"] == "Kpay is already used in Electronic. Use a different name."
+    kpay.refresh_from_db()
+    assert kpay.type == "electronic"
+
+
+# ---------------------------------------------------------------------------
 # The catalogue row a typed name gets
 # ---------------------------------------------------------------------------
 @pytest.mark.django_db

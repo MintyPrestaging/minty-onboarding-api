@@ -58,6 +58,36 @@ CASH_IS_STEP_4 = "Cash is set by your answer in Accounting Setup."
 NON_CASH_BUSINESSES = ("retail", "service", "general")
 
 
+#: A name is on one list only (the user, 2026-12-30): a method is looked up by name alone, so the
+#: same name in the other list linked the first list's row twice and left this one empty.
+TITLES = {SaleType.ELECTRONIC: "Electronic", SaleType.DELIVERY: "Delivery"}
+
+
+def _other(method_type):
+    return SaleType.DELIVERY if method_type == SaleType.ELECTRONIC else SaleType.ELECTRONIC
+
+
+def used_elsewhere(name: str, method_type) -> str:
+    return f"{name} is already used in {TITLES[_other(method_type)]}. Use a different name."
+
+
+def _refuse_other_list(entity_id, desired: dict) -> None:
+    """Refuses (400) a name on both lists, Minty's method of the other type, and the company's own
+    of the other type that a report used. The company's own that no report used may move: the save
+    switches its type (one own row per name, ``uq_sale_info_entity_name``)."""
+    electronic = {name.casefold() for name in desired[SaleType.ELECTRONIC]}
+    for name in desired[SaleType.DELIVERY]:
+        if name.casefold() in electronic:
+            raise OnboardingValidationError(used_elsewhere(name, SaleType.DELIVERY))
+    for method_type, names in desired.items():
+        for name in names:
+            row = resolve_catalog_row(name, entity_id)
+            if row is None or str(row.type) != _other(method_type):
+                continue
+            if row.entity_id is None or ReportSale.objects.filter(sale_id=row.id).exists():
+                raise OnboardingValidationError(used_elsewhere(name, method_type))
+
+
 def groups(entity_id) -> str:
     """``non_cash`` or ``electronic_delivery`` - the lists step 5 and Petty Cash show."""
     business = Entity.objects.filter(id=entity_id).values_list("business_type", flat=True).first()
@@ -225,13 +255,20 @@ def replace(user_id, entity_id: str, electronic, delivery) -> dict:
                 # Cash follows step 4's cash answer (accounting._cash_method), never this list:
                 # typed here it would switch Cash on for a company banking all its sales.
                 raise OnboardingValidationError(CASH_IS_STEP_4)
+    _refuse_other_list(entity_id, desired)
 
+    stored = {SaleType.ELECTRONIC: 0, SaleType.DELIVERY: 0}
     with transaction.atomic():
         by_sale_id = {link.sale_id: link for link in _links(entity_id, enabled_only=False)}
         wanted: set = set()
         for method_type, names in desired.items():
             for index, name in enumerate(names):
                 catalog = ensure_catalog_row(name, method_type, entity_id=entity_id)
+                if str(catalog.type) != method_type:
+                    # the company's own, moved from the other list (_refuse_other_list let it)
+                    catalog.type = method_type
+                    catalog.save(update_fields=["type"])
+                stored[method_type] += 1
                 wanted.add(catalog.id)
                 link = by_sale_id.get(catalog.id)
                 if link is None:
@@ -246,7 +283,7 @@ def replace(user_id, entity_id: str, electronic, delivery) -> dict:
     logger.info(
         "sales methods: entity=%s electronic=%s delivery=%s",
         entity_id,
-        len(desired[SaleType.ELECTRONIC]),
-        len(desired[SaleType.DELIVERY]),
+        stored[SaleType.ELECTRONIC],
+        stored[SaleType.DELIVERY],
     )
     return {"electronic": desired[SaleType.ELECTRONIC], "delivery": desired[SaleType.DELIVERY]}
