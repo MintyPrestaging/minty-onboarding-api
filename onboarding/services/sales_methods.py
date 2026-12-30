@@ -81,7 +81,7 @@ def _refuse_other_list(entity_id, desired: dict) -> None:
             raise OnboardingValidationError(used_elsewhere(name, SaleType.DELIVERY))
     for method_type, names in desired.items():
         for name in names:
-            row = resolve_catalog_row(name, entity_id)
+            row = resolve_catalog_row(name, entity_id) or switched_off_row(name, entity_id)
             if row is None or str(row.type) != _other(method_type):
                 continue
             if row.entity_id is None or ReportSale.objects.filter(sale_id=row.id).exists():
@@ -132,6 +132,16 @@ def resolve_catalog_row(name: str, entity_id=None) -> SaleInfo | None:
     )
 
 
+def switched_off_row(name: str, entity_id) -> SaleInfo | None:
+    """The company's own row of that name that a report used and that was taken off (``_take_out``
+    switches it off, never deletes it). One own row per name (``uq_sale_info_entity_name``), so the
+    name added back revives it rather than making a second (a 500 until 2026-12-30)."""
+    text = (name or "").strip()
+    if not text or not entity_id:
+        return None
+    return SaleInfo.objects.filter(entity_id=entity_id, enabled=False, sale_name__iexact=text).first()
+
+
 def ensure_catalog_row(name: str, method_type, *, value_name=None, display_order=None, entity_id=None) -> SaleInfo:
     """Get-or-create the row for ``name``: Minty's or the company's own; else a new row - the
     company's own when ``entity_id`` is given (a typed name, owner 2026-11-12), Minty's when not
@@ -143,6 +153,11 @@ def ensure_catalog_row(name: str, method_type, *, value_name=None, display_order
     existing = resolve_catalog_row(name, entity_id)
     if existing is not None:
         return existing
+    revived = switched_off_row(name, entity_id)
+    if revived is not None:
+        revived.enabled = True
+        revived.save(update_fields=["enabled"])
+        return revived
     clean = (name or "").strip() or "Custom"
     return SaleInfo.objects.create(
         id=uuid.uuid4(),

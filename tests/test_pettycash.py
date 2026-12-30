@@ -274,6 +274,31 @@ def test_an_own_name_a_report_used_may_not_move(client, auth, entity):
     assert kpay.type == "electronic"
 
 
+@pytest.mark.django_db
+def test_a_used_own_method_added_back_revives_its_row(client, auth, entity):
+    """Taken off, a used own method is switched off, never deleted; one own row per name
+    (``uq_sale_info_entity_name``), so its name added back revives it (a 500 until 2026-12-30)."""
+    set_methods(client, auth, entity, electronic=["Kpay"], delivery=["Keeta"])
+    kpay = SaleInfo.objects.get(sale_name="Kpay")
+    report = Report.objects.create(id=uuid.uuid4(), entity_id=entity.id, transaction_date=date(2026, 11, 1))
+    ReportSale.objects.create(id=uuid.uuid4(), report_id=report.id, sale_id=kpay.id, amount=Decimal("5"))
+    set_methods(client, auth, entity, electronic=[], delivery=["Keeta"])
+
+    resp = set_methods(client, auth, entity, electronic=["kpay"], delivery=["Keeta"])
+
+    assert resp.status_code == 200, resp.content
+    kpay.refresh_from_db()
+    assert kpay.enabled is True
+    assert get_methods(client, auth, entity)["electronic"] == ["Kpay"]
+    assert SaleInfo.objects.filter(entity_id=entity.id, sale_name__iexact="kpay").count() == 1
+
+    # and taken off again, it may not come back as a delivery method: its reports keep it electronic
+    set_methods(client, auth, entity, electronic=[], delivery=["Keeta"])
+    moved = set_methods(client, auth, entity, electronic=[], delivery=["Keeta", "Kpay"])
+    assert moved.status_code == 400
+    assert moved.json()["error"] == "Kpay is already used in Electronic. Use a different name."
+
+
 # ---------------------------------------------------------------------------
 # The catalogue row a typed name gets
 # ---------------------------------------------------------------------------

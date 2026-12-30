@@ -112,7 +112,9 @@ account shares it. Blank means the payer's own address is used instead.
   Electronic. Use a different name." - production's "Not Used" in both lists linked the
   electronic row twice and left no delivery method while the save answered 200. The company's
   own that no report used may move lists (its row's `type` switches; one own row per name).
-  The log line counts what was stored. Before that:
+  The log line counts what was stored. A used own method that was taken off is switched off, not
+  deleted, so its name added back revives that row (`switched_off_row`, one own row per name; was a
+  500). Before that:
   submitted name lists, never delete-and-reinsert (`services/sales_methods.py`; catalogue
   rows are shared and get-or-created; permission `SALES_METHOD_CREATE`). Free lists with no
   account link (owner, 2026-11-11: the one-day link to step 4's sales categories is gone, and
